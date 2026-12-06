@@ -116,7 +116,8 @@ resolve_gh_repo() {
   local url
   url="$(git -C "$_PAPR_REPO_ROOT" remote get-url origin 2>/dev/null || true)"
   # git@github.com:owner/repo.git  or  https://github.com/owner/repo.git
-  if [[ "$url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
+  # Host may carry an ssh alias suffix (git@github.com-work:owner/repo.git).
+  if [[ "$url" =~ github\.com[^:/]*[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
     echo "${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
     return 0
   fi
