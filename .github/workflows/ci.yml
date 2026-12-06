@@ -15,8 +15,9 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9
+        # No `version` on purpose: action-setup reads `packageManager` from
+        # package.json. Pinning 9 here while package.json says pnpm@11.9.0 makes
+        # the action fail with "Multiple versions of pnpm specified".
 
       - name: Setup Node
         uses: actions/setup-node@v4
