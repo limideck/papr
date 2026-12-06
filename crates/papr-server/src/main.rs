@@ -5,6 +5,7 @@ mod balance;
 mod error;
 mod jobs;
 mod routes;
+mod serve;
 mod state;
 
 use axum::http::{header, StatusCode, Uri};
@@ -76,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     tracing::info!(%addr, db = %db_path, "papr-server listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    serve::serve(listener, app).await?;
     Ok(())
 }
 

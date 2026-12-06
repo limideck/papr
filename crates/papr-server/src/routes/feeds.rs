@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use url::Url;
 
 pub async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let feeds = user_db::list_feeds_for_user(&conn, user.id()).map_err(ApiError::from)?;
     Ok(Json(json!(feeds)))
 }

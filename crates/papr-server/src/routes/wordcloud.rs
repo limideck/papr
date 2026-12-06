@@ -23,7 +23,7 @@ pub async fn get(
 ) -> ApiResult<Json<Value>> {
     if q.refresh.unwrap_or(false) {
         state.wordcloud.reload();
-        let conn = state.db.lock().await;
+        let conn = state.db_reader.lock().await;
         // Bump terms dict version only when on-disk file versions changed.
         let _ = state
             .wordcloud
@@ -37,7 +37,7 @@ pub async fn get(
         ApiError::other(axum::http::StatusCode::BAD_REQUEST, e.to_string())
     })?;
     let top = q.top.unwrap_or(wordcloud::DEFAULT_TOP_N);
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let cloud = state
         .wordcloud
         .with_dict(|dict| {
@@ -67,7 +67,7 @@ pub async fn get_stopwords(
     user.require_admin()?;
     state.wordcloud.reload();
     {
-        let conn = state.db.lock().await;
+        let conn = state.db_reader.lock().await;
         let _ = state
             .wordcloud
             .with_dict(|dict| wordcloud::sync_dict_file_version(&conn, dict));
@@ -87,7 +87,7 @@ pub async fn get_entities(
     user.require_admin()?;
     state.wordcloud.reload();
     {
-        let conn = state.db.lock().await;
+        let conn = state.db_reader.lock().await;
         let _ = state
             .wordcloud
             .with_dict(|dict| wordcloud::sync_dict_file_version(&conn, dict));
@@ -213,7 +213,7 @@ pub async fn create_entity(
 /// `GET /api/wordcloud/status` — term-index coverage (admin).
 pub async fn status(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require_admin()?;
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let st = wordcloud::backfill_status(&conn).map_err(ApiError::from)?;
     Ok(Json(json!({
         "dictVersion": st.dict_version,

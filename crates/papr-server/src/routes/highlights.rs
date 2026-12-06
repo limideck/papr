@@ -62,7 +62,7 @@ pub async fn list(
     _user: AuthUser,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Highlight>>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let rows = match q.article_id {
         Some(article_id) => db::list_highlights(&conn, article_id),
         None => db::list_all_highlights(&conn),

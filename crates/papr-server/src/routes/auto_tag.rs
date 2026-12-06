@@ -24,7 +24,7 @@ pub async fn status(
 ) -> ApiResult<Json<Value>> {
     user.require_admin()?;
     let days = q.days.clamp(0, 365);
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let interest_enabled = db::setting_flag(&conn, "auto_tag_enabled", false);
     let ai_enabled = db::setting_flag(&conn, "ai_tag_enabled", false);
     let queue = db::auto_tag_queue_status(&conn).map_err(ApiError::from)?;

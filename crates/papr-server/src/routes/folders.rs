@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub async fn list(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let folders = db::list_folders(&conn).map_err(ApiError::from)?;
     Ok(Json(json!(folders)))
 }

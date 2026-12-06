@@ -26,7 +26,7 @@ pub async fn get(
     user: AuthUser,
     Path(key): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let raw = db::get_setting(&conn, &key).map_err(ApiError::from)?;
     // Non-admins never see secret values — empty string when the key exists,
     // null when missing — so the UI can show a blank password field.

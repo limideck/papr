@@ -22,7 +22,7 @@ pub async fn storage_stats(
     user: AuthUser,
 ) -> ApiResult<Json<Value>> {
     user.require_admin()?;
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let (db_bytes, article_count, feed_count) =
         db::storage_stats(&conn).map_err(ApiError::from)?;
     Ok(Json(json!({

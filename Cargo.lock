@@ -3675,6 +3675,8 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "hyper",
+ "hyper-util",
  "log",
  "mime_guess",
  "papr-core",

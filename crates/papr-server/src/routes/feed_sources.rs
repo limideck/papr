@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 pub async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     user.require_admin()?;
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let rows = feed_source::list_feed_sources(&conn).map_err(ApiError::from)?;
     Ok(Json(json!(rows)))
 }

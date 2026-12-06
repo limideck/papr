@@ -668,6 +668,7 @@ pub fn open(path: &Path) -> AppResult<Connection> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "busy_timeout", 5000)?;
+    apply_page_pragmas(&conn)?;
     MIGRATIONS.to_latest(&mut conn)?;
     register_functions(&conn)?;
     Ok(conn)
@@ -681,8 +682,39 @@ pub fn open_reader(path: &Path) -> AppResult<Connection> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "busy_timeout", 5000)?;
     conn.pragma_update(None, "query_only", true)?;
+    apply_page_pragmas(&conn)?;
     register_functions(&conn)?;
     Ok(conn)
+}
+
+/// Page-cache and mmap tuning shared by the writer and the read-only pool.
+///
+/// The server keeps the whole 2.6 GB database behind a small cloud disk with
+/// low IOPS; every cache miss is a `pread` the box cannot afford. A 64 MiB
+/// page cache plus a 256 MiB mmap window cut the page-read storm substantially
+/// without competing with the other services on this 7 GB host. Both are
+/// overridable per deployment: `PAPR_DB_CACHE_MB`, `PAPR_DB_MMAP_MB`.
+fn apply_page_pragmas(conn: &Connection) -> AppResult<()> {
+    let cache_mb = std::env::var("PAPR_DB_CACHE_MB")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(64)
+        .clamp(4, 2048);
+    let mmap_mb = std::env::var("PAPR_DB_MMAP_MB")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(256)
+        .clamp(0, 8192);
+    // Negative cache_size means KiB; execute_batch tolerates the rows that
+    // PRAGMA mmap_size/cache_size return (pragma_update would error).
+    conn.execute_batch(&format!(
+        "PRAGMA cache_size = -{};
+         PRAGMA mmap_size = {};
+         PRAGMA temp_store = MEMORY;",
+        cache_mb * 1024,
+        mmap_mb * 1024 * 1024
+    ))?;
+    Ok(())
 }
 
 /// Apply all pending schema migrations to an already-open connection and

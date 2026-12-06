@@ -9,6 +9,15 @@ WorkingDirectory=/product/papr
 ExecStart=/product/papr/bin/run-papr-server.sh
 Restart=on-failure
 RestartSec=3
+# papr listens on a public port with no reverse proxy in front, so every
+# keep-alive socket is a descriptor held by this process. 1024 (the default)
+# is what took the service down for two days in December: `accept` failed with
+# EMFILE while systemd still showed `active (running)`.
+#
+# 8192 leaves room for the app's own budget (PAPR_HTTP_MAX_CONN, default 512)
+# and makes the built-in FD watchdog meaningful: it warns at 70% and restarts
+# the process at 85%, long before the kernel refuses connections.
+LimitNOFILE=8192
 # Optional hardening (uncomment if you create a dedicated user):
 # User=papr
 # Group=papr

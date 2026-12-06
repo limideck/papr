@@ -26,7 +26,7 @@ pub async fn overview(
 ) -> ApiResult<Json<db::StatsOverview>> {
     user.require_admin()?;
     let days = q.days.clamp(1, 366);
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let overview = db::stats_overview(&conn, days).map_err(ApiError::from)?;
     Ok(Json(overview))
 }

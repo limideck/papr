@@ -40,6 +40,10 @@ sha2 = "0.10"
 rand = "0.8"
 hex = "0.4"
 axum = { version = "0.8", features = ["macros"] }
+# The server drives its own accept loop (idle-connection reaping, connection
+# cap, FD watchdog), which `axum::serve` does not expose knob for.
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "tokio", "service"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["fs", "trace", "cors", "compression-gzip", "compression-br"] }
 tracing = "0.1"

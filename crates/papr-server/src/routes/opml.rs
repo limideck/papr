@@ -55,7 +55,7 @@ pub async fn import(
 }
 
 pub async fn export(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let feeds = db::feeds_for_export(&conn).map_err(ApiError::from)?;
     let xml = opml::build(&feeds).map_err(ApiError::from)?;
     Ok(Json(json!({ "content": xml })))

@@ -32,6 +32,12 @@ fn auto_tag_concurrency() -> usize {
 }
 
 pub fn spawn_background_jobs(state: AppState) {
+    // Local benchmarks and one-off data fixes want the HTTP surface only; the
+    // loops also fetch feeds and call the LLM, which would pollute timings.
+    if std::env::var("PAPR_DISABLE_JOBS").map(|v| v == "1").unwrap_or(false) {
+        tracing::warn!("background jobs disabled by PAPR_DISABLE_JOBS");
+        return;
+    }
     tokio::spawn(refresh_loop(state.clone()));
     tokio::spawn(feed_source_loop(state.clone()));
     let n = auto_tag_concurrency();

@@ -21,7 +21,7 @@ pub async fn list(
     user: AuthUser,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let kind = q.kind.as_deref();
     Ok(Json(json!(
         user_db::list_tags_for_user(&conn, user.id(), kind).map_err(ApiError::from)?
@@ -66,7 +66,7 @@ pub async fn get_one(
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     user.require_admin()?;
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let row: Option<(String, Option<String>, Option<i64>, Option<String>, Option<String>)> = conn
         .query_row(
             "SELECT t.name, t.tag_type, t.parent_id, t.domain,
@@ -244,7 +244,7 @@ pub async fn review_queue(
     _user: AuthUser,
     Query(q): Query<ReviewQueueQuery>,
 ) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let (total, items) = db::review_queue(&conn, &q.filter, q.offset.max(0), q.limit.clamp(1, 100))
         .map_err(ApiError::from)?;
     Ok(Json(json!({ "total": total, "items": items })))
@@ -301,7 +301,7 @@ pub async fn suppressed_list(
     _user: AuthUser,
     Query(q): Query<SuppressedQuery>,
 ) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     let (total, items) =
         db::list_suppressed_tags(&conn, q.offset.max(0), q.limit.clamp(1, 100))
             .map_err(ApiError::from)?;
@@ -372,7 +372,7 @@ pub async fn list_aliases(
     _user: AuthUser,
     Query(q): Query<ListAliasesQuery>,
 ) -> ApiResult<Json<Value>> {
-    let conn = state.db.lock().await;
+    let conn = state.db_reader.lock().await;
     Ok(Json(json!(
         db::list_tag_aliases(&conn, q.tag_id, q.kind.as_deref()).map_err(ApiError::from)?
     )))
