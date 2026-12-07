@@ -165,7 +165,8 @@
           "election",
           "vote",
           "ballot",
-          "大选投票"
+          "大选投票",
+          "選挙"
         ],
         "campaigns": [
           "竞选"
@@ -305,7 +306,8 @@
           "关税",
           "tariff",
           "duties",
-          "关税壁垒"
+          "关税壁垒",
+          "関税"
         ],
         "exports": [
           "出口"
@@ -391,7 +393,8 @@
           "S&P",
           "Nasdaq",
           "Dow",
-          "股市行情"
+          "股市行情",
+          "株価"
         ],
         "bond-market": [
           "债市",
@@ -409,7 +412,8 @@
           "rate",
           "rates",
           "policy rate",
-          "基准利率"
+          "基准利率",
+          "金利"
         ],
         "monetary-policy": [
           "货币政策",
@@ -483,7 +487,9 @@
           "profits",
           "revenue",
           "quarterly results",
-          "业绩"
+          "业绩",
+          "決算",
+          "企業業績"
         ],
         "valuation": [
           "估值"
@@ -752,7 +758,8 @@
           "chips",
           "chip",
           "chipmaker",
-          "晶片"
+          "晶片",
+          "半導体"
         ],
         "data-centres": [
           "数据中心",
@@ -950,6 +957,14 @@
         ],
         "pipelines": [
           "管道"
+        ],
+        "electric-vehicles": [
+          "电动车",
+          "电动汽车",
+          "新能源汽车",
+          "electric car",
+          "electric cars",
+          "electric vehicle"
         ]
       }
     },
@@ -1116,7 +1131,8 @@
           "hurricane",
           "typhoon",
           "cyclone",
-          "台风"
+          "台风",
+          "台風"
         ],
         "biodiversity": [
           "生物多样性"

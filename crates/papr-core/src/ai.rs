@@ -359,6 +359,11 @@ async fn stream_anthropic(
     consume_sse(resp, sink, Provider::Anthropic).await
 }
 
+/// Whether `base_url` is DeepSeek's own endpoint rather than a compatible proxy.
+fn is_official_deepseek(base_url: &str) -> bool {
+    base_url.contains("api.deepseek.com")
+}
+
 async fn stream_openai(
     client: &Client,
     cfg: &AiConfig,
@@ -391,7 +396,11 @@ async fn stream_openai(
     // empty `content`. Classification is not multi-step reasoning, so callers
     // of the tagging/JSON paths disable thinking explicitly — independent of
     // the response format (the @tag output format also needs it off).
-    if disable_thinking && cfg.provider == Provider::DeepSeek {
+    // Only the official DeepSeek API understands `thinking`. OpenAI-compatible
+    // gateways fronting the same model (a corporate proxy, say) reject the
+    // field outright with a 400, which turns every tagging call into a failure
+    // — so the flag follows the endpoint, not the provider label.
+    if disable_thinking && cfg.provider == Provider::DeepSeek && is_official_deepseek(&cfg.base_url) {
         body["thinking"] = json!({ "type": "disabled" });
     }
     let mut req = client

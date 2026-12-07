@@ -1411,6 +1411,11 @@ pub async fn process_article(
         };
         let conn = db.lock().await;
         record_outcome(&conn, &ctx.cfg, &outcome);
+        // Entities first: they are dictionary matches (high precision, no
+        // model in the loop), so they deserve the budget before a topic guess.
+        // When topics ran first, a five-topic story got zero entities and the
+        // "who" half of the metadata silently disappeared.
+        crate::entity_dict::attach_for_article(&conn, article_id, ctx.ai_max)?;
         apply_closed_reply(
             &conn,
             article_id,
@@ -1420,8 +1425,6 @@ pub async fn process_article(
             ctx.interest_max,
             ctx.ai_max,
         )?;
-        // Entities last: they fill whatever budget the topics left.
-        crate::entity_dict::attach_for_article(&conn, article_id, ctx.ai_max)?;
         return Ok(());
     }
 

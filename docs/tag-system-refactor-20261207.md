@@ -397,9 +397,45 @@ CLI：`papr tag sync | candidates | promote | reject | govern | eval`，`--corpu
 ### 没做 / 待拍板
 
 - **`ai_tag_mode` 默认仍是 `free`**，闭集路径没有线上量。要切换得先定：存量 37.1k free 标签是保留标 `namespace='free'`（继续可见、不再新增），还是批量退休。建议先保留，观察两周再收。
-- **真实 LLM 的闭集效果没有端到端跑过**：VM 出网到 `api.deepseek.com` 不通，请求直接挂在 HTTP 层（队列里 6 条 `processing` 是这么来的）。prompt 能不能产出合法 token、`?token` 提议质量如何，要等本地有可用 key 时补一次 20 条的实测。
+- **真实 LLM 的闭集效果已补测**（见 8.2）：本地副本库 20 条端到端跑通，修掉 4 处问题后 avg 3.95 标签/篇。线上仍无闭集流量。
 - **12.1% 的盲区**主要是文化/评论/地方新闻（书评、人物讣告、城市小事），词表本来就不该覆盖；语料里 8% 是日文，目前别名只收中英，日文一律进盲区。要不要补日文别名，看日文源的去留。
 - 前端零改动：`status` / `namespace` / 提案池在设置页和侧栏都还没有露出，属于 P2 的 UI 收尾。
+
+## 8.2 本地端到端实测（2026-12-07，Mac，副本库）
+
+拿本机 `papr.1db.db` 的一份副本（v29 → v38 迁移，13,949 篇 / 27,735 标签）跑真实 LLM。模型走本机已有的 key（`DeepSeek-V4-Flash`，非 DeepSeek 官方域名），20 条国内外样本逐条调 `POST /api/articles/{id}/auto-tag`。
+
+第一轮就撞出三个真问题，全在词表/实体字典，不在逻辑：
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| Chobani 酸奶的稿子被打上 `Greece` | 实体别名里人写了 `Greek`，`Greek yogurt` 命中 | 删掉形容词别名，只留 `Greece\|希腊` |
+| 电动车稿只有 `China / batteries / energy transition`，没有电动车 | 词表根本没这个词 | 新增 `electric-vehicles`（Energy，中英别名 7 条） |
+| 日文《日本半導体産業》拿不到 `semiconductors` | 别名收中英，日文全落盲区 | 给 9 个高频 topic 补日文别名（半導体/選挙/株価/金利/関税/地震/台風/決算 等） |
+
+第四处不是词表问题：模型网关（非官方域名）拒绝 `thinking` 字段，直接 400。原来按 `provider == DeepSeek` 发，现在改成按 **endpoint** 判断（只对 `api.deepseek.com` 发），语义更对，也能直接用第三方兼容网关测。
+
+还有一处结构问题：实体原来排在主题**之后**吃剩余预算，`ai_max=5` 时一篇被填满 5 个 topic 的稿子一个实体都拿不到（20 条里只有 9 个实体）。改成实体先落（字典匹配、零成本、高精度），主题再占剩下的槽位，实体数涨到 16，且不再挤掉真正的主语：
+
+```
+21530 日本半導体  → Japan, TSMC, Taiwan, semiconductors, technology
+20840 SK 海力士  → Samsung, Singapore, South Korea, semiconductors, technology
+```
+
+第二轮 20 条结果（`ai_tag_mode=closed`）：
+
+| 指标 | free（原） | closed（修完） |
+|---|---|---|
+| 成功率 | — | 20/20 |
+| 单条耗时 | — | 0.68–1.7s，长尾 10–17s |
+| 平均标签/篇 | 4.26 | 3.95（含实体） |
+| 实体/篇 | — | 0.80 |
+| 词表外标签 | — | 1（见下） |
+| 跨篇复用 | 低 | 高（China / elections / semiconductors / Turkey 反复出现） |
+
+`@none` 路径确认正常（`The Path to Development in a Post-Aid World` 只拿到 `politics` 一类泛标签，没有硬凑）。提议池收到 1 条 `european-far-right`——正是日文那篇极右稿，说明 `?token` 通路是活的。
+
+- 遗留：模型返回的名字如果撞上一条**存量 free 标签**（如 `Japan`），会被当作合法复用挂上去，namespace 仍是 free。改成实体优先后基本被实体匹配抢在前面，但理论上还留着。
 
 ---
 

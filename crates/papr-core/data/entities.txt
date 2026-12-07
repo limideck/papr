@@ -45,7 +45,7 @@ Slovakia|斯洛伐克|Slovak
 Hungary|匈牙利|Hungarian
 Romania|罗马尼亚|Romanian
 Bulgaria|保加利亚|Bulgarian
-Greece|希腊|Greek
+Greece|希腊
 Serbia|塞尔维亚|Serbian
 Croatia|克罗地亚|Croatian
 Bosnia|波黑
