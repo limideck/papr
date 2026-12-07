@@ -1,0 +1,1714 @@
+{
+  "version": 1,
+  "note": "Closed topic vocabulary (Domain -> Topic). Topic keys are kebab-case English; the stored tag name is the key with spaces. Aliases carry the spellings actually seen in the corpus (including CJK) so legacy tags resolve onto the closed set. Entities (countries, people, orgs) are NOT here: they belong to the entity dictionary.",
+  "domains": [
+    {
+      "key": "Politics",
+      "en": "Politics & Government",
+      "zh": "政治与政府",
+      "topics": {
+        "politics": [
+          "政治",
+          "政界",
+          "美国政治",
+          "政党"
+        ],
+        "government": [
+          "政府",
+          "内阁"
+        ],
+        "congress": [
+          "国会",
+          "参议院",
+          "众议院",
+          "lawmakers",
+          "legislators",
+          "国会山"
+        ],
+        "legislature": [
+          "立法"
+        ],
+        "presidency": [
+          "总统",
+          "总统府",
+          "president",
+          "总统职权"
+        ],
+        "white-house": [
+          "白宫"
+        ],
+        "regulation": [
+          "监管",
+          "规制",
+          "regulator",
+          "regulators",
+          "watchdog",
+          "监管机构"
+        ],
+        "deregulation": [
+          "放松监管",
+          "去监管"
+        ],
+        "lobbying": [
+          "游说"
+        ],
+        "corruption": [
+          "腐败",
+          "贪腐"
+        ],
+        "impeachment": [
+          "弹劾"
+        ],
+        "public-policy": [
+          "公共政策",
+          "政策"
+        ],
+        "budget": [
+          "预算",
+          "spending plans",
+          "财政预算"
+        ],
+        "fiscal-policy": [
+          "财政政策",
+          "财政"
+        ],
+        "debt-ceiling": [
+          "债务上限",
+          "borrowing limit",
+          "债务违约风险"
+        ],
+        "government-shutdown": [
+          "政府停摆",
+          "shutdown",
+          "停摆"
+        ],
+        "democracy": [
+          "民主"
+        ],
+        "authoritarianism": [
+          "威权",
+          "独裁"
+        ],
+        "populism": [
+          "民粹"
+        ],
+        "far-right": [
+          "极右翼",
+          "极右"
+        ],
+        "far-left": [
+          "极左翼",
+          "极左"
+        ],
+        "conservatism": [
+          "保守主义"
+        ],
+        "liberalism": [
+          "自由主义"
+        ],
+        "political-violence": [
+          "政治暴力"
+        ],
+        "protests": [
+          "抗议",
+          "示威",
+          "protest",
+          "demonstration",
+          "demonstrators",
+          "rally",
+          "抗议活动"
+        ],
+        "referendum": [
+          "公投"
+        ],
+        "coalition-government": [
+          "联合政府"
+        ],
+        "state-government": [
+          "州政府"
+        ],
+        "local-government": [
+          "地方政府"
+        ],
+        "transparency": [
+          "透明度"
+        ],
+        "propaganda": [
+          "宣传战"
+        ],
+        "civil-service": [
+          "公务员"
+        ],
+        "political-scandal": [
+          "政治丑闻"
+        ],
+        "campaign-finance": [
+          "政治献金"
+        ],
+        "political-parties": [
+          "党派"
+        ],
+        "succession": [
+          "权力交接",
+          "接班"
+        ]
+      }
+    },
+    {
+      "key": "Elections",
+      "en": "Elections & Campaigns",
+      "zh": "选举与竞选",
+      "topics": {
+        "elections": [
+          "选举",
+          "大选",
+          "election",
+          "vote",
+          "ballot",
+          "大选投票"
+        ],
+        "campaigns": [
+          "竞选"
+        ],
+        "midterms": [
+          "中期选举"
+        ],
+        "presidential-election": [
+          "总统选举",
+          "总统大选"
+        ],
+        "primaries": [
+          "初选"
+        ],
+        "polling": [
+          "民调",
+          "poll",
+          "polls",
+          "survey",
+          "民意调查"
+        ],
+        "voter-turnout": [
+          "投票率"
+        ],
+        "voting-rights": [
+          "投票权"
+        ],
+        "election-integrity": [
+          "选举公正",
+          "选举舞弊"
+        ],
+        "recounts": [
+          "重新计票"
+        ],
+        "ballot-measures": [
+          "公投议案"
+        ],
+        "inauguration": [
+          "就职"
+        ],
+        "election-results": [
+          "选举结果"
+        ]
+      }
+    },
+    {
+      "key": "Economy",
+      "en": "Economy & Macro",
+      "zh": "宏观经济",
+      "topics": {
+        "economy": [
+          "经济"
+        ],
+        "gdp": [
+          "国内生产总值"
+        ],
+        "growth": [
+          "经济增长",
+          "增长"
+        ],
+        "recession": [
+          "衰退"
+        ],
+        "inflation": [
+          "通胀",
+          "通货膨胀",
+          "CPI",
+          "price growth",
+          "物价"
+        ],
+        "deflation": [
+          "通缩",
+          "通货紧缩"
+        ],
+        "unemployment": [
+          "失业",
+          "jobless",
+          "jobless rate",
+          "失业率"
+        ],
+        "labor-market": [
+          "劳动力市场",
+          "就业市场",
+          "jobs report",
+          "payrolls",
+          "就业"
+        ],
+        "wages": [
+          "工资",
+          "薪资"
+        ],
+        "productivity": [
+          "生产率"
+        ],
+        "consumer-spending": [
+          "消费",
+          "消费者支出"
+        ],
+        "cost-of-living": [
+          "生活成本"
+        ],
+        "retail-sales": [
+          "零售销售"
+        ],
+        "housing-market": [
+          "房市",
+          "房价",
+          "housing market",
+          "home prices",
+          "house prices",
+          "property market",
+          "楼市"
+        ],
+        "construction": [
+          "建筑",
+          "建筑业"
+        ],
+        "manufacturing": [
+          "制造业"
+        ],
+        "industrial-production": [
+          "工业生产"
+        ],
+        "supply-chains": [
+          "供应链",
+          "supply chain",
+          "logistics network"
+        ],
+        "trade": [
+          "贸易",
+          "trade policy"
+        ],
+        "trade-war": [
+          "贸易战"
+        ],
+        "tariffs": [
+          "关税",
+          "tariff",
+          "duties",
+          "关税壁垒"
+        ],
+        "exports": [
+          "出口"
+        ],
+        "imports": [
+          "进口"
+        ],
+        "trade-deficit": [
+          "贸易逆差"
+        ],
+        "small-business": [
+          "中小企业",
+          "小微企业"
+        ],
+        "agriculture": [
+          "农业",
+          "farmers",
+          "crop",
+          "harvest",
+          "农业补贴"
+        ],
+        "food-prices": [
+          "食品价格",
+          "粮价",
+          "food inflation",
+          "staple prices",
+          "粮价上涨"
+        ],
+        "commodities": [
+          "大宗商品",
+          "raw materials",
+          "大宗商品价格"
+        ],
+        "emerging-markets": [
+          "新兴市场"
+        ],
+        "inequality": [
+          "不平等",
+          "贫富差距"
+        ],
+        "poverty": [
+          "贫困"
+        ],
+        "fiscal-stimulus": [
+          "财政刺激"
+        ],
+        "demographics": [
+          "人口结构",
+          "老龄化社会"
+        ],
+        "economic-data": [
+          "经济数据"
+        ],
+        "economic-policy": [
+          "经济政策"
+        ],
+        "taxation": [
+          "税",
+          "税收",
+          "税率",
+          "tax"
+        ]
+      }
+    },
+    {
+      "key": "Finance",
+      "en": "Finance & Markets",
+      "zh": "金融与市场",
+      "topics": {
+        "finance": [
+          "金融"
+        ],
+        "markets": [
+          "市场行情",
+          "markets"
+        ],
+        "stock-market": [
+          "股市",
+          "股票市场",
+          "stock",
+          "stocks",
+          "equities",
+          "S&P",
+          "Nasdaq",
+          "Dow",
+          "股市行情"
+        ],
+        "bond-market": [
+          "债市",
+          "债券市场",
+          "bond",
+          "bonds",
+          "Treasuries",
+          "gilts",
+          "bunds",
+          "国债市场"
+        ],
+        "interest-rates": [
+          "利率",
+          "interest rate",
+          "rate",
+          "rates",
+          "policy rate",
+          "基准利率"
+        ],
+        "monetary-policy": [
+          "货币政策",
+          "monetary",
+          "QE",
+          "quantitative easing",
+          "宽松"
+        ],
+        "central-bank": [
+          "央行",
+          "中央银行"
+        ],
+        "federal-reserve": [
+          "美联储",
+          "Federal Reserve",
+          "Fed",
+          "FOMC"
+        ],
+        "banking": [
+          "银行",
+          "银行业",
+          "bank",
+          "banks",
+          "lender",
+          "lenders",
+          "银行机构"
+        ],
+        "credit": [
+          "信贷"
+        ],
+        "private-credit": [
+          "私募信贷"
+        ],
+        "private-equity": [
+          "私募股权",
+          "buyout",
+          "buyouts"
+        ],
+        "venture-capital": [
+          "风险投资",
+          "风投",
+          "VC",
+          "seed round"
+        ],
+        "hedge-funds": [
+          "对冲基金"
+        ],
+        "asset-management": [
+          "资产管理"
+        ],
+        "ipo": [
+          "上市",
+          "首次公开募股",
+          "listing",
+          "float",
+          "上市首日"
+        ],
+        "mergers-and-acquisitions": [
+          "并购",
+          "M&A",
+          "acquisition",
+          "merger",
+          "takeover",
+          "bid",
+          "收购案"
+        ],
+        "corporate-earnings": [
+          "财报",
+          "earnings",
+          "profit",
+          "profits",
+          "revenue",
+          "quarterly results",
+          "业绩"
+        ],
+        "valuation": [
+          "估值"
+        ],
+        "dividends": [
+          "股息",
+          "分红"
+        ],
+        "share-buybacks": [
+          "股票回购"
+        ],
+        "currencies": [
+          "汇率",
+          "货币",
+          "currency",
+          "rupee",
+          "naira",
+          "yen",
+          "yuan",
+          "汇率波动"
+        ],
+        "cryptocurrency": [
+          "加密货币",
+          "crypto",
+          "digital assets",
+          "加密资产"
+        ],
+        "bitcoin": [
+          "比特币",
+          "BTC",
+          "比特币价格"
+        ],
+        "stablecoins": [
+          "稳定币"
+        ],
+        "fintech": [
+          "金融科技"
+        ],
+        "insurance": [
+          "保险"
+        ],
+        "pensions": [
+          "养老金",
+          "retirees",
+          "pension fund",
+          "养老金改革"
+        ],
+        "retirement": [
+          "退休"
+        ],
+        "personal-finance": [
+          "个人理财"
+        ],
+        "investing": [
+          "投资",
+          "investing"
+        ],
+        "sovereign-debt": [
+          "主权债务"
+        ],
+        "debt": [
+          "债务"
+        ],
+        "credit-ratings": [
+          "信用评级"
+        ],
+        "wall-street": [
+          "华尔街"
+        ],
+        "gold": [
+          "黄金",
+          "bullion",
+          "金价"
+        ],
+        "derivatives": [
+          "衍生品"
+        ],
+        "mortgage-rates": [
+          "房贷利率"
+        ],
+        "financial-regulation": [
+          "金融监管"
+        ],
+        "banking-crisis": [
+          "银行危机"
+        ],
+        "capital-markets": [
+          "资本市场"
+        ]
+      }
+    },
+    {
+      "key": "Business",
+      "en": "Business & Industry",
+      "zh": "商业与产业",
+      "topics": {
+        "business": [
+          "商业"
+        ],
+        "corporate-governance": [
+          "公司治理"
+        ],
+        "startups": [
+          "创业公司",
+          "startup",
+          "VC-backed"
+        ],
+        "entrepreneurship": [
+          "创业"
+        ],
+        "funding": [
+          "融资",
+          "raises",
+          "raised",
+          "Series A",
+          "融资额"
+        ],
+        "layoffs": [
+          "裁员",
+          "job cuts",
+          "redundancies",
+          "裁员潮"
+        ],
+        "restructuring": [
+          "重组"
+        ],
+        "bankruptcy": [
+          "破产"
+        ],
+        "retail": [
+          "零售"
+        ],
+        "e-commerce": [
+          "电商",
+          "电子商务"
+        ],
+        "consumer-goods": [
+          "消费品"
+        ],
+        "luxury-goods": [
+          "奢侈品",
+          "luxury"
+        ],
+        "automotive": [
+          "汽车业",
+          "汽车"
+        ],
+        "aviation": [
+          "航空业"
+        ],
+        "airlines": [
+          "航空公司",
+          "airlines"
+        ],
+        "shipping": [
+          "航运",
+          "海运",
+          "freight",
+          "container",
+          "vessel",
+          "航运业"
+        ],
+        "logistics": [
+          "物流"
+        ],
+        "tourism": [
+          "旅游业"
+        ],
+        "real-estate": [
+          "房地产",
+          "地产",
+          "property",
+          "properties",
+          "房地产商"
+        ],
+        "commercial-property": [
+          "商业地产"
+        ],
+        "advertising": [
+          "广告业"
+        ],
+        "marketing": [
+          "营销"
+        ],
+        "labor-unions": [
+          "工会"
+        ],
+        "workplace": [
+          "职场"
+        ],
+        "remote-work": [
+          "远程办公"
+        ],
+        "leadership": [
+          "领导力"
+        ],
+        "shareholder-activism": [
+          "股东行动"
+        ],
+        "antitrust": [
+          "反垄断",
+          "competition probe",
+          "反垄断调查"
+        ],
+        "competition-policy": [
+          "竞争政策"
+        ],
+        "outsourcing": [
+          "外包"
+        ],
+        "gig-economy": [
+          "零工经济"
+        ],
+        "hospitality": [
+          "酒店业"
+        ],
+        "franchising": [
+          "特许经营"
+        ]
+      }
+    },
+    {
+      "key": "Technology",
+      "en": "Technology & AI",
+      "zh": "科技与人工智能",
+      "topics": {
+        "technology": [
+          "科技",
+          "技术"
+        ],
+        "artificial-intelligence": [
+          "人工智能",
+          "AI",
+          "ai",
+          "artificial intelligence",
+          "genai"
+        ],
+        "ai-models": [
+          "AI模型",
+          "模型发布",
+          "model release",
+          "foundation model"
+        ],
+        "large-language-models": [
+          "大模型",
+          "大语言模型",
+          "LLM",
+          "LLMs"
+        ],
+        "machine-learning": [
+          "机器学习"
+        ],
+        "ai-agents": [
+          "智能体",
+          "AI agents"
+        ],
+        "ai-safety": [
+          "AI安全"
+        ],
+        "ai-regulation": [
+          "AI监管"
+        ],
+        "semiconductors": [
+          "半导体",
+          "芯片",
+          "chips",
+          "chip",
+          "chipmaker",
+          "晶片"
+        ],
+        "data-centres": [
+          "数据中心",
+          "算力",
+          "data center",
+          "data centers",
+          "datacenter",
+          "算力中心"
+        ],
+        "cloud-computing": [
+          "云计算"
+        ],
+        "quantum-computing": [
+          "量子计算"
+        ],
+        "robotics": [
+          "机器人",
+          "机器人技术"
+        ],
+        "autonomous-vehicles": [
+          "自动驾驶"
+        ],
+        "consumer-electronics": [
+          "消费电子"
+        ],
+        "smartphones": [
+          "智能手机"
+        ],
+        "software": [
+          "软件"
+        ],
+        "open-source": [
+          "开源"
+        ],
+        "cybersecurity": [
+          "网络安全",
+          "信息安全",
+          "hack",
+          "hacked",
+          "ransomware",
+          "breach",
+          "黑客"
+        ],
+        "data-breach": [
+          "数据泄露",
+          "leak",
+          "leaked data",
+          "数据外泄"
+        ],
+        "privacy": [
+          "隐私",
+          "data protection",
+          "隐私保护"
+        ],
+        "surveillance": [
+          "监控",
+          "监控技术"
+        ],
+        "social-media": [
+          "社交媒体"
+        ],
+        "platforms": [
+          "平台经济",
+          "互联网平台"
+        ],
+        "internet-governance": [
+          "互联网治理"
+        ],
+        "telecom": [
+          "电信",
+          "通信"
+        ],
+        "hardware": [
+          "硬件"
+        ],
+        "gaming": [
+          "电子游戏",
+          "游戏产业"
+        ],
+        "virtual-reality": [
+          "虚拟现实"
+        ],
+        "blockchain": [
+          "区块链"
+        ],
+        "tech-regulation": [
+          "科技监管"
+        ],
+        "digital-economy": [
+          "数字经济"
+        ],
+        "innovation": [
+          "创新"
+        ]
+      }
+    },
+    {
+      "key": "Energy",
+      "en": "Energy & Resources",
+      "zh": "能源与资源",
+      "topics": {
+        "energy": [
+          "能源",
+          "power",
+          "fuel",
+          "能源供应"
+        ],
+        "oil": [
+          "石油"
+        ],
+        "oil-prices": [
+          "油价",
+          "crude",
+          "Brent",
+          "WTI"
+        ],
+        "natural-gas": [
+          "天然气"
+        ],
+        "lng": [
+          "液化天然气"
+        ],
+        "coal": [
+          "煤炭"
+        ],
+        "electricity": [
+          "电力",
+          "power prices",
+          "电价"
+        ],
+        "power-grid": [
+          "电网"
+        ],
+        "nuclear-power": [
+          "核电",
+          "核能",
+          "atomic",
+          "核电站"
+        ],
+        "renewable-energy": [
+          "可再生能源",
+          "clean energy",
+          "green power",
+          "清洁能源"
+        ],
+        "solar": [
+          "太阳能",
+          "光伏"
+        ],
+        "wind-power": [
+          "风电"
+        ],
+        "hydrogen": [
+          "氢能"
+        ],
+        "batteries": [
+          "电池"
+        ],
+        "energy-transition": [
+          "能源转型"
+        ],
+        "emissions": [
+          "碳排放",
+          "排放"
+        ],
+        "carbon-markets": [
+          "碳市场"
+        ],
+        "opec": [
+          "欧佩克"
+        ],
+        "refining": [
+          "炼油"
+        ],
+        "mining": [
+          "矿业",
+          "采矿"
+        ],
+        "critical-minerals": [
+          "关键矿产",
+          "稀土"
+        ],
+        "lithium": [
+          "锂"
+        ],
+        "copper": [
+          "铜",
+          "base metals"
+        ],
+        "utilities": [
+          "公用事业"
+        ],
+        "energy-security": [
+          "能源安全"
+        ],
+        "pipelines": [
+          "管道"
+        ]
+      }
+    },
+    {
+      "key": "Health",
+      "en": "Health & Medicine",
+      "zh": "健康与医疗",
+      "topics": {
+        "health": [
+          "健康"
+        ],
+        "healthcare": [
+          "医疗",
+          "医疗卫生",
+          "health system",
+          "medical care",
+          "医疗体系"
+        ],
+        "public-health": [
+          "公共卫生",
+          "health emergency",
+          "公共卫生事件"
+        ],
+        "hospitals": [
+          "医院"
+        ],
+        "pharmaceuticals": [
+          "制药",
+          "医药",
+          "drugmaker",
+          "drugmakers",
+          "药企"
+        ],
+        "drug-pricing": [
+          "药价"
+        ],
+        "vaccines": [
+          "疫苗",
+          "jab",
+          "inoculation",
+          "疫苗接种"
+        ],
+        "pandemics": [
+          "大流行"
+        ],
+        "epidemics": [
+          "疫情"
+        ],
+        "mental-health": [
+          "心理健康"
+        ],
+        "medical-research": [
+          "医学研究"
+        ],
+        "clinical-trials": [
+          "临床试验"
+        ],
+        "obesity": [
+          "肥胖"
+        ],
+        "cancer": [
+          "癌症"
+        ],
+        "aging": [
+          "老龄化"
+        ],
+        "health-insurance": [
+          "医疗保险",
+          "医保"
+        ],
+        "nursing": [
+          "护理"
+        ],
+        "medical-devices": [
+          "医疗器械"
+        ],
+        "reproductive-health": [
+          "生殖健康"
+        ],
+        "addiction": [
+          "成瘾"
+        ],
+        "biotech": [
+          "生物科技"
+        ],
+        "nutrition": [
+          "营养"
+        ]
+      }
+    },
+    {
+      "key": "Science",
+      "en": "Science & Environment",
+      "zh": "科学与环境",
+      "topics": {
+        "science": [
+          "科学"
+        ],
+        "research": [
+          "科研",
+          "研究"
+        ],
+        "space": [
+          "太空"
+        ],
+        "spaceflight": [
+          "航天"
+        ],
+        "nasa": [
+          "NASA"
+        ],
+        "astronomy": [
+          "天文"
+        ],
+        "climate-change": [
+          "气候变化",
+          "global heating",
+          "warming",
+          "气候变迁"
+        ],
+        "climate-policy": [
+          "气候政策"
+        ],
+        "global-warming": [
+          "全球变暖"
+        ],
+        "extreme-weather": [
+          "极端天气"
+        ],
+        "heatwaves": [
+          "热浪",
+          "高温",
+          "heat wave",
+          "heat waves",
+          "高温天气"
+        ],
+        "wildfires": [
+          "野火",
+          "山火",
+          "wildfire",
+          "bushfire",
+          "森林火灾"
+        ],
+        "floods": [
+          "洪水",
+          "flood",
+          "floods"
+        ],
+        "droughts": [
+          "干旱"
+        ],
+        "earthquakes": [
+          "地震",
+          "earthquake",
+          "quake",
+          "tremor",
+          "地震灾害"
+        ],
+        "volcanoes": [
+          "火山"
+        ],
+        "hurricanes": [
+          "飓风",
+          "hurricane",
+          "typhoon",
+          "cyclone",
+          "台风"
+        ],
+        "biodiversity": [
+          "生物多样性"
+        ],
+        "wildlife": [
+          "野生动物"
+        ],
+        "conservation": [
+          "生态保护"
+        ],
+        "environment": [
+          "环境"
+        ],
+        "pollution": [
+          "污染"
+        ],
+        "oceans": [
+          "海洋"
+        ],
+        "arctic": [
+          "北极"
+        ],
+        "genetics": [
+          "基因"
+        ],
+        "physics": [
+          "物理"
+        ],
+        "nuclear-fusion": [
+          "核聚变"
+        ],
+        "archaeology": [
+          "考古"
+        ],
+        "paleontology": [
+          "古生物"
+        ]
+      }
+    },
+    {
+      "key": "National Security",
+      "en": "Security & Defense",
+      "zh": "安全与国防",
+      "topics": {
+        "national-security": [
+          "国家安全"
+        ],
+        "defense": [
+          "国防",
+          "defence",
+          "defence spending",
+          "国防工业"
+        ],
+        "military": [
+          "军事",
+          "troops",
+          "军队"
+        ],
+        "pentagon": [
+          "五角大楼"
+        ],
+        "nato": [
+          "北约",
+          "NATO",
+          "alliance members"
+        ],
+        "weapons": [
+          "武器"
+        ],
+        "nuclear-weapons": [
+          "核武器"
+        ],
+        "missile-defense": [
+          "导弹防御"
+        ],
+        "drones": [
+          "无人机"
+        ],
+        "cyberwarfare": [
+          "网络战"
+        ],
+        "espionage": [
+          "间谍活动",
+          "情报",
+          "spy",
+          "spies",
+          "间谍案"
+        ],
+        "intelligence-services": [
+          "情报机构"
+        ],
+        "terrorism": [
+          "恐怖主义",
+          "militants",
+          "jihadist",
+          "恐怖袭击"
+        ],
+        "counterterrorism": [
+          "反恐"
+        ],
+        "insurgency": [
+          "叛乱"
+        ],
+        "civil-war": [
+          "内战"
+        ],
+        "war": [
+          "战争",
+          "conflict",
+          "hostilities",
+          "战争冲突"
+        ],
+        "military-aid": [
+          "军事援助"
+        ],
+        "arms-sales": [
+          "军售",
+          "weapons sales",
+          "军售合同"
+        ],
+        "veterans": [
+          "退伍军人"
+        ],
+        "border-security": [
+          "边境安全"
+        ],
+        "immigration-enforcement": [
+          "移民执法"
+        ],
+        "homeland-security": [
+          "国土安全"
+        ],
+        "police": [
+          "警察",
+          "officers",
+          "law enforcement",
+          "警方"
+        ],
+        "military-budget": [
+          "军费"
+        ]
+      }
+    },
+    {
+      "key": "Geopolitics",
+      "en": "Geopolitics & Diplomacy",
+      "zh": "地缘政治与外交",
+      "topics": {
+        "geopolitics": [
+          "地缘政治"
+        ],
+        "diplomacy": [
+          "外交",
+          "talks",
+          "envoy",
+          "summit",
+          "外交谈判"
+        ],
+        "foreign-policy": [
+          "外交政策",
+          "foreign minister",
+          "外交政策走向"
+        ],
+        "sanctions": [
+          "制裁",
+          "embargo",
+          "制裁措施"
+        ],
+        "export-controls": [
+          "出口管制",
+          "chip curbs",
+          "出口限制"
+        ],
+        "alliances": [
+          "同盟"
+        ],
+        "treaties": [
+          "条约"
+        ],
+        "sovereignty": [
+          "主权"
+        ],
+        "territorial-disputes": [
+          "领土争端"
+        ],
+        "united-nations": [
+          "联合国",
+          "UN",
+          "联合国安理会"
+        ],
+        "multilateralism": [
+          "多边主义"
+        ],
+        "great-power-competition": [
+          "大国竞争"
+        ],
+        "us-china-relations": [
+          "中美关系",
+          "US-China",
+          "中美贸易"
+        ],
+        "us-russia-relations": [
+          "美俄关系"
+        ],
+        "european-union": [
+          "欧盟",
+          "EU",
+          "Brussels",
+          "布鲁塞尔"
+        ],
+        "asean": [
+          "东盟",
+          "ASEAN"
+        ],
+        "brics": [
+          "金砖",
+          "BRICS"
+        ],
+        "middle-east": [
+          "中东",
+          "Middle East",
+          "Mideast",
+          "中东地区"
+        ],
+        "gulf": [
+          "海湾地区"
+        ],
+        "indo-pacific": [
+          "印太",
+          "Asia-Pacific",
+          "亚太"
+        ],
+        "nuclear-diplomacy": [
+          "核谈判"
+        ],
+        "peace-talks": [
+          "和平谈判"
+        ],
+        "ceasefire": [
+          "停火",
+          "truce",
+          "停火协议"
+        ],
+        "occupation": [
+          "占领"
+        ],
+        "annexation": [
+          "吞并"
+        ],
+        "refugees": [
+          "难民",
+          "displaced",
+          "asylum seekers",
+          "避难"
+        ],
+        "humanitarian-crisis": [
+          "人道主义危机"
+        ],
+        "foreign-aid": [
+          "对外援助"
+        ],
+        "intelligence-sharing": [
+          "情报共享"
+        ]
+      }
+    },
+    {
+      "key": "Society",
+      "en": "Society, Law & Education",
+      "zh": "社会、法律与教育",
+      "topics": {
+        "society": [
+          "社会"
+        ],
+        "law": [
+          "法律"
+        ],
+        "courts": [
+          "法院",
+          "court",
+          "司法",
+          "judge",
+          "tribunal",
+          "法庭"
+        ],
+        "supreme-court": [
+          "最高法院",
+          "supreme",
+          "Supreme Court",
+          "high court"
+        ],
+        "litigation": [
+          "诉讼"
+        ],
+        "lawsuits": [
+          "官司",
+          "lawsuit"
+        ],
+        "crime": [
+          "犯罪",
+          "murder",
+          "theft",
+          "犯罪案件"
+        ],
+        "criminal-justice": [
+          "刑事司法"
+        ],
+        "police-reform": [
+          "警务改革"
+        ],
+        "prisons": [
+          "监狱"
+        ],
+        "death-penalty": [
+          "死刑"
+        ],
+        "drugs": [
+          "毒品"
+        ],
+        "fraud": [
+          "欺诈",
+          "诈骗"
+        ],
+        "immigration": [
+          "移民",
+          "migrants",
+          "border crossings",
+          "移民政策"
+        ],
+        "education": [
+          "教育",
+          "school",
+          "students",
+          "教育体系"
+        ],
+        "schools": [
+          "学校",
+          "中小学"
+        ],
+        "universities": [
+          "大学",
+          "高等教育"
+        ],
+        "student-debt": [
+          "学生贷款"
+        ],
+        "religion": [
+          "宗教"
+        ],
+        "family": [
+          "家庭"
+        ],
+        "children": [
+          "儿童"
+        ],
+        "gender": [
+          "性别"
+        ],
+        "lgbtq": [
+          "LGBTQ"
+        ],
+        "race": [
+          "种族"
+        ],
+        "discrimination": [
+          "歧视"
+        ],
+        "human-rights": [
+          "人权"
+        ],
+        "civil-liberties": [
+          "公民自由"
+        ],
+        "labor-rights": [
+          "劳工权益"
+        ],
+        "welfare": [
+          "社会福利",
+          "benefits",
+          "福利制度"
+        ],
+        "social-security": [
+          "社会保障"
+        ],
+        "homelessness": [
+          "无家可归"
+        ],
+        "housing": [
+          "住房",
+          "housing"
+        ],
+        "urban-planning": [
+          "城市规划"
+        ],
+        "transport": [
+          "交通",
+          "rail",
+          "metro",
+          "交通网络"
+        ],
+        "public-transport": [
+          "公共交通"
+        ],
+        "infrastructure": [
+          "基础设施",
+          "roads",
+          "bridges",
+          "基建"
+        ],
+        "disasters": [
+          "灾害"
+        ],
+        "emergency-response": [
+          "应急救援"
+        ],
+        "abortion": [
+          "堕胎"
+        ],
+        "gun-policy": [
+          "枪支管控"
+        ],
+        "free-speech": [
+          "言论自由"
+        ],
+        "misinformation": [
+          "虚假信息"
+        ],
+        "obituary": [
+          "讣告"
+        ],
+        "history": [
+          "历史"
+        ]
+      }
+    },
+    {
+      "key": "Culture",
+      "en": "Culture & Media",
+      "zh": "文化与传媒",
+      "topics": {
+        "culture": [
+          "文化"
+        ],
+        "media": [
+          "传媒",
+          "媒体"
+        ],
+        "journalism": [
+          "新闻业"
+        ],
+        "press-freedom": [
+          "新闻自由"
+        ],
+        "television": [
+          "电视"
+        ],
+        "streaming": [
+          "流媒体"
+        ],
+        "film": [
+          "电影"
+        ],
+        "music": [
+          "音乐"
+        ],
+        "books": [
+          "书籍"
+        ],
+        "publishing": [
+          "出版"
+        ],
+        "art": [
+          "艺术"
+        ],
+        "museums": [
+          "博物馆"
+        ],
+        "fashion": [
+          "时尚"
+        ],
+        "design": [
+          "设计"
+        ],
+        "celebrities": [
+          "名人"
+        ],
+        "entertainment": [
+          "娱乐"
+        ],
+        "travel": [
+          "旅行"
+        ],
+        "food": [
+          "美食"
+        ],
+        "language": [
+          "语言"
+        ],
+        "awards": [
+          "奖项"
+        ],
+        "festivals": [
+          "节日"
+        ],
+        "photography": [
+          "摄影"
+        ],
+        "theatre": [
+          "戏剧"
+        ],
+        "comics": [
+          "漫画"
+        ]
+      }
+    },
+    {
+      "key": "Sports",
+      "en": "Sports",
+      "zh": "体育",
+      "topics": {
+        "sports": [
+          "体育",
+          "match",
+          "tournament"
+        ],
+        "football": [
+          "足球",
+          "soccer",
+          "Premier League",
+          "足球联赛"
+        ],
+        "american-football": [
+          "美式橄榄球",
+          "NFL"
+        ],
+        "basketball": [
+          "篮球",
+          "NBA",
+          "篮球联赛"
+        ],
+        "baseball": [
+          "棒球",
+          "MLB"
+        ],
+        "cricket": [
+          "板球"
+        ],
+        "tennis": [
+          "网球"
+        ],
+        "golf": [
+          "高尔夫"
+        ],
+        "olympics": [
+          "奥运会",
+          "奥运"
+        ],
+        "world-cup": [
+          "世界杯"
+        ],
+        "formula-one": [
+          "一级方程式",
+          "F1"
+        ],
+        "athletics": [
+          "田径"
+        ],
+        "doping": [
+          "兴奋剂"
+        ],
+        "sports-business": [
+          "体育产业"
+        ],
+        "esports": [
+          "电子竞技"
+        ],
+        "rugby": [
+          "橄榄球"
+        ],
+        "hockey": [
+          "冰球"
+        ],
+        "boxing": [
+          "拳击"
+        ],
+        "mma": [
+          "综合格斗"
+        ],
+        "cycling": [
+          "自行车运动"
+        ]
+      }
+    }
+  ]
+}

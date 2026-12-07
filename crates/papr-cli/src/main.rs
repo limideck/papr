@@ -15,7 +15,10 @@ use papr_core::ingestion::{fetch, parse, refresh};
 use papr_core::interest_expand;
 use papr_core::models::ArticleQuery;
 use papr_core::sync;
+use papr_core::tag_eval;
+use papr_core::tag_gov;
 use papr_core::tag_taxonomy;
+use papr_core::topic_set;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -334,6 +337,59 @@ enum TagCmd {
     /// article — history backfill for shelves like "AI、芯片及算力相关".
     /// Dry-runs by default; pass `--apply --yes` to attach.
     BackfillInterest(BackfillInterestArgs),
+    /// Upsert the closed topic vocabulary (data/topic-set.json) into the tag
+    /// table. Idempotent; the server does this on every startup, this is the
+    /// manual entry point for a bare database or a vocabulary edit.
+    Sync,
+    /// Inspect the proposal backlog: names the closed-mode tagger wanted to use
+    /// but were not in any vocabulary.
+    Candidates(CandidatesArgs),
+    /// Promote a proposal from the backlog into a real tag.
+    Promote {
+        #[arg(value_name = "CANDIDATE_ID")]
+        id: i64,
+    },
+    /// Reject a proposal so it stops showing up in the backlog.
+    Reject {
+        #[arg(value_name = "CANDIDATE_ID")]
+        id: i64,
+    },
+    /// Run the governance pass: promote proven proposals, expire stale ones,
+    /// retire empty free tags. Dry-runs by default.
+    Govern(GovernArgs),
+    /// Score the deterministic half of the tagger (candidate recall + entity
+    /// matching) against the labelled sample.
+    Eval(EvalArgs),
+}
+
+#[derive(clap::Args)]
+struct CandidatesArgs {
+    /// How many backlog rows to show (busiest first).
+    #[arg(long, default_value_t = 40)]
+    limit: i64,
+    /// Include promoted/rejected history instead of just the open backlog.
+    #[arg(long)]
+    history: bool,
+}
+
+#[derive(clap::Args)]
+struct GovernArgs {
+    /// Apply the plan instead of printing it.
+    #[arg(long)]
+    apply: bool,
+    /// Confirm the apply (required with --apply).
+    #[arg(long)]
+    yes: bool,
+}
+
+#[derive(clap::Args)]
+struct EvalArgs {
+    /// Labelled JSONL to score (default: the built-in sample).
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// Candidates to retrieve per article.
+    #[arg(long, default_value_t = papr_core::auto_tag::CLOSED_CANDIDATE_LIMIT)]
+    k: usize,
 }
 
 #[derive(clap::Args)]
@@ -1488,6 +1544,12 @@ async fn cmd_tag(path: &Path, cmd: TagCmd) -> Result<String, AxiError> {
         TagCmd::Tidy(args) => cmd_tag_tidy(&conn, args).await,
         TagCmd::Apply(args) => cmd_tag_apply(&conn, args),
         TagCmd::BackfillInterest(args) => cmd_tag_backfill_interest(&conn, args),
+        TagCmd::Sync => cmd_tag_sync(&conn),
+        TagCmd::Candidates(args) => cmd_tag_candidates(&conn, args),
+        TagCmd::Promote { id } => cmd_tag_promote(&conn, id),
+        TagCmd::Reject { id } => cmd_tag_reject(&conn, id),
+        TagCmd::Govern(args) => cmd_tag_govern(&conn, args),
+        TagCmd::Eval(args) => cmd_tag_eval(args),
     }
 }
 
@@ -1645,6 +1707,165 @@ fn cmd_tag_backfill_interest(
         "New articles keep getting these shelves via the auto-tag deterministic pass".into(),
     ]);
     Ok(d.into_toon())
+}
+
+fn cmd_tag_sync(conn: &Connection) -> Result<String, AxiError> {
+    let r = topic_set::sync_closed_set(conn).map_err(db_err)?;
+    let mut d = Doc::new();
+    d.set(
+        "sync",
+        json!({
+            "topics": topic_set::topic_count(),
+            "domains": topic_set::domain_count(),
+            "created": r.created,
+            "updated": r.updated,
+            "aliasesAdded": r.aliases_added,
+            "retired": r.retired,
+        }),
+    );
+    d.help(vec![
+        "namespace='closed' tags are the vocabulary the tagger may pick from".into(),
+        "Re-run after editing crates/papr-core/data/topic-set.json; it is idempotent".into(),
+    ]);
+    Ok(d.into_toon())
+}
+
+fn cmd_tag_candidates(conn: &Connection, args: CandidatesArgs) -> Result<String, AxiError> {
+    let rows: Vec<Value> = if args.history {
+        // Backlog is the default view; history exists so an operator can audit
+        // what was auto-promoted or auto-expired without a second query.
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, hits, domain, first_seen, last_seen, promoted_tag, rejected_at
+                   FROM tag_candidates ORDER BY last_seen DESC LIMIT ?1",
+            )
+            .map_err(|e| AxiError::runtime(format!("{e}")))?;
+        let iter = stmt
+            .query_map([args.limit], |r| {
+                Ok(json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "name": r.get::<_, String>(1)?,
+                    "hits": r.get::<_, i64>(2)?,
+                    "domain": r.get::<_, Option<String>>(3)?,
+                    "firstSeen": r.get::<_, String>(4)?,
+                    "lastSeen": r.get::<_, String>(5)?,
+                    "promotedTag": r.get::<_, Option<i64>>(6)?,
+                    "rejectedAt": r.get::<_, Option<String>>(7)?,
+                }))
+            })
+            .map_err(|e| AxiError::runtime(format!("{e}")))?;
+        iter.filter_map(|r| r.ok()).collect()
+    } else {
+        db::list_tag_candidates(conn, args.limit)
+            .map_err(db_err)?
+            .into_iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "name": c.name,
+                    "hits": c.hits,
+                    "domain": c.domain,
+                    "firstSeen": c.first_seen,
+                    "lastSeen": c.last_seen,
+                })
+            })
+            .collect()
+    };
+    let mut d = Doc::new();
+    d.set("candidates", Value::Array(rows.clone()));
+    d.help(vec![if rows.is_empty() {
+        "The backlog is empty — closed mode never asked for a tag outside the vocabulary".into()
+    } else {
+        "`papr tag promote <id>` keeps one, `papr tag reject <id>` drops it".into()
+    }]);
+    Ok(d.into_toon())
+}
+
+fn cmd_tag_promote(conn: &Connection, id: i64) -> Result<String, AxiError> {
+    let tag_id = db::promote_tag_candidate(conn, id).map_err(db_err)?;
+    let mut d = Doc::new();
+    d.set("promoted", json!({ "candidate": id, "tag": tag_id }));
+    d.help(vec![
+        "The new tag starts as status='trial' — it is live but flagged for review".into(),
+    ]);
+    Ok(d.into_toon())
+}
+
+fn cmd_tag_reject(conn: &Connection, id: i64) -> Result<String, AxiError> {
+    db::reject_tag_candidate(conn, id).map_err(db_err)?;
+    let mut d = Doc::new();
+    d.set("rejected", json!({ "candidate": id }));
+    Ok(d.into_toon())
+}
+
+fn cmd_tag_govern(conn: &Connection, args: GovernArgs) -> Result<String, AxiError> {
+    if args.apply {
+        require_yes(args.yes, "tag govern --apply", "papr tag govern --apply --yes")?;
+    }
+    let cfg = tag_gov::GovConfig::from_settings(conn);
+    let report = tag_gov::run_once(conn, cfg.clone(), args.apply).map_err(db_err)?;
+    let mut d = Doc::new();
+    d.set(
+        "govern",
+        json!({
+            "applied": report.applied,
+            "promoteHits": cfg.promote_hits,
+            "staleDays": cfg.stale_days,
+            "retireDays": cfg.retire_days,
+            "promoted": report.promoted,
+            "rejected": report.rejected,
+            "retired": report.retired,
+        }),
+    );
+    d.help(vec![if report.applied {
+        "Promotions land as status='trial'; retired tags are soft-deleted, links survive".into()
+    } else {
+        "Dry run: nothing changed. Apply with `papr tag govern --apply --yes`".into()
+    }]);
+    Ok(d.into_toon())
+}
+
+fn cmd_tag_eval(args: EvalArgs) -> Result<String, AxiError> {
+    let jsonl = match &args.file {
+        Some(p) => std::fs::read_to_string(p).map_err(|e| {
+            AxiError::usage(
+                format!("cannot read {}: {e}", p.display()),
+                vec!["Pass a JSONL file of {\"t\",\"s\",\"topics\",\"entities\"} rows".into()],
+            )
+        })?,
+        None => tag_eval::GOLD_SAMPLE.to_string(),
+    };
+    let items = tag_eval::load_gold(&jsonl).map_err(|e| {
+        AxiError::usage(
+            format!("bad JSONL: {e}"),
+            vec!["One labelled article per line".into()],
+        )
+    })?;
+    let r = tag_eval::evaluate(&items, args.k);
+    let mut d = Doc::new();
+    d.set(
+        "eval",
+        json!({
+            "items": r.items,
+            "k": args.k,
+            "itemHitRate": round3(r.item_hit_rate),
+            "topicRecallAtK": round3(r.topic_recall_at_k),
+            "topicItemsComplete": round3(r.topic_items_complete),
+            "entityPrecision": round3(r.entity_precision),
+            "entityRecall": round3(r.entity_recall),
+            "entityF1": round3(r.entity_f1),
+            "unknownTopics": r.unknown_topics,
+        }),
+    );
+    d.help(vec![
+        "itemHitRate: share of articles whose main theme is reachable at all — the ceiling of the pipeline".into(),
+        "topicRecallAtK: share of individual gold labels reachable; lower when a story legitimately spans domains".into(),
+    ]);
+    Ok(d.into_toon())
+}
+
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
 }
 
 // ─────────────────────────────── rules ───────────────────────────────

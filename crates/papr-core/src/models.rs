@@ -85,13 +85,21 @@ pub const TAG_KIND_AI: &str = "ai";
 /// L1 domain vocabulary (tag-system design: Domain → Topic → Entity/Region).
 /// Single domain per tag; article-level cross-domain comes from multi-tag.
 /// English keys; frontend localises display names.
-pub const TAG_DOMAINS: [&str; 6] = [
+pub const TAG_DOMAINS: [&str; 14] = [
+    "Politics",
+    "Elections",
     "Economy",
     "Finance",
+    "Business",
+    "Technology",
+    "Energy",
+    "Health",
+    "Science",
     "National Security",
     "Geopolitics",
-    "Technology",
     "Society",
+    "Culture",
+    "Sports",
 ];
 
 pub fn valid_tag_domain(d: &str) -> bool {

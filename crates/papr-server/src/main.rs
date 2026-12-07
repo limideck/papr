@@ -40,6 +40,23 @@ async fn main() -> anyhow::Result<()> {
     let static_dir = resolve_static_dir();
 
     let state = AppState::new(Path::new(&db_path))?;
+    // The closed vocabulary lives in the binary (data/topic-set.json); the tag
+    // table is the projection the UI reads. Sync before serving so a fresh
+    // database has the topics and a vocabulary edit takes effect on restart.
+    {
+        let conn = state.db.lock().await;
+        match papr_core::topic_set::sync_closed_set(&conn) {
+            Ok(r) => tracing::info!(
+                topics = papr_core::topic_set::topic_count(),
+                created = r.created,
+                updated = r.updated,
+                aliases_added = r.aliases_added,
+                retired = r.retired,
+                "closed topic vocabulary synced"
+            ),
+            Err(e) => tracing::warn!("closed vocabulary sync failed: {e}"),
+        }
+    }
     seed_admin_and_sources(&state).await?;
 
     jobs::spawn_background_jobs(state.clone());

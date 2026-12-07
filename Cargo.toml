@@ -36,6 +36,7 @@ clap = { version = "4", features = ["derive", "env"] }
 # the library encoder at the agent CLI's output boundary.
 toon-format = { version = "0.5", default-features = false }
 regex = "1"
+aho-corasick = "1"
 sha2 = "0.10"
 rand = "0.8"
 hex = "0.4"

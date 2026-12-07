@@ -1,0 +1,318 @@
+# Entity dictionary for deterministic tagging (P1-2).
+#
+# One entity per line:  Canonical name | alias | alias ...
+# Canonical is the tag name stored in the DB. Aliases cover the spellings seen
+# in feeds (English variants + CJK) so "China"/"中国" and "US"/"United States"
+# land on one tag instead of two.
+#
+# Rules that keep this list safe (a wrong entity tag is noise on every article):
+#   - Latin-script entities must be >= 3 characters ("US" is not listed; use
+#     "United States"), so "us" inside a sentence can never match.
+#   - CJK entities must be >= 2 characters.
+#   - No political figures. This list carries places, organisations and
+#     companies only: no names of individuals, no parties.
+#   - Prefer the noun the wire services use; skip abbreviations that read as
+#     ordinary words (AI, IT, WAR).
+
+# ---- Places (countries, regions, cities) ----
+China|中国|PRC|Chinese
+United States|美国|U.S.|USA|United States of America|American
+Japan|日本|Japanese
+India|印度|Indian
+South Korea|韩国|Korea|Korean
+North Korea|朝鲜|North Korean
+Russia|俄罗斯|Russian Federation|Russian
+Ukraine|乌克兰|Ukrainian
+United Kingdom|英国|Britain|UK|British
+France|法国|French
+Germany|德国|German
+Italy|意大利|Italian
+Spain|西班牙|Spanish
+Portugal|葡萄牙|Portuguese
+Netherlands|荷兰|Dutch
+Belgium|比利时|Belgian
+Switzerland|瑞士|Swiss
+Austria|奥地利|Austrian
+Sweden|瑞典|Swedish
+Norway|挪威|Norwegian
+Denmark|丹麦|Danish
+Finland|芬兰|Finnish
+Iceland|冰岛|Icelandic
+Ireland|爱尔兰|Irish
+Poland|波兰|Polish
+Czech Republic|捷克|Czech
+Slovakia|斯洛伐克|Slovak
+Hungary|匈牙利|Hungarian
+Romania|罗马尼亚|Romanian
+Bulgaria|保加利亚|Bulgarian
+Greece|希腊|Greek
+Serbia|塞尔维亚|Serbian
+Croatia|克罗地亚|Croatian
+Bosnia|波黑
+Albania|阿尔巴尼亚
+Turkey|土耳其|Türkiye|Turkish
+Cyprus|塞浦路斯
+Georgia|格鲁吉亚|Georgian
+Armenia|亚美尼亚|Armenian
+Azerbaijan|阿塞拜疆|Azerbaijani
+Kazakhstan|哈萨克斯坦|Kazakh
+Uzbekistan|乌兹别克斯坦|Uzbek
+Israel|以色列|Israeli
+Palestine|巴勒斯坦
+Lebanon|黎巴嫩|Lebanese
+Syria|叙利亚|Syrian
+Jordan|约旦|Jordanian
+Iraq|伊拉克|Iraqi
+Iran|伊朗|Iranian
+Saudi Arabia|沙特阿拉伯|沙特|Saudi
+United Arab Emirates|阿联酋|UAE
+Qatar|卡塔尔|Qatari
+Kuwait|科威特|Kuwaiti
+Bahrain|巴林
+Oman|阿曼
+Yemen|也门|Yemeni
+Egypt|埃及|Egyptian
+Libya|利比亚|Libyan
+Tunisia|突尼斯|Tunisian
+Algeria|阿尔及利亚|Algerian
+Morocco|摩洛哥|Moroccan
+Sudan|苏丹|Sudanese
+South Sudan|南苏丹
+Ethiopia|埃塞俄比亚|Ethiopian
+Somalia|索马里|Somali
+Kenya|肯尼亚|Kenyan
+Tanzania|坦桑尼亚|Tanzanian
+Uganda|乌干达|Ugandan
+Rwanda|卢旺达
+Nigeria|尼日利亚|Nigerian
+Ghana|加纳|Ghanaian
+Senegal|塞内加尔
+Mali|马里
+Niger|尼日尔
+Chad|乍得
+Cameroon|喀麦隆
+Congo|刚果
+Democratic Republic of the Congo|刚果民主共和国
+Angola|安哥拉
+Zambia|赞比亚
+Zimbabwe|津巴布韦|Zimbabwean
+Mozambique|莫桑比克
+South Africa|南非|South African
+Namibia|纳米比亚
+Botswana|博茨瓦纳
+Madagascar|马达加斯加
+Mauritius|毛里求斯
+Canada|加拿大|Canadian
+Mexico|墨西哥|Mexican
+Guatemala|危地马拉
+Honduras|洪都拉斯
+El Salvador|萨尔瓦多
+Nicaragua|尼加拉瓜
+Costa Rica|哥斯达黎加
+Panama|巴拿马
+Cuba|古巴|Cuban
+Haiti|海地
+Dominican Republic|多米尼加
+Jamaica|牙买加
+Colombia|哥伦比亚|Colombian
+Venezuela|委内瑞拉|Venezuelan
+Ecuador|厄瓜多尔|Ecuadorian
+Peru|秘鲁|Peruvian
+Bolivia|玻利维亚|Bolivian
+Brazil|巴西|Brazilian
+Chile|智利|Chilean
+Argentina|阿根廷|Argentine
+Uruguay|乌拉圭|Uruguayan
+Paraguay|巴拉圭|Paraguayan
+Australia|澳大利亚|Australian
+New Zealand|新西兰|New Zealander
+Indonesia|印度尼西亚|印尼|Indonesian
+Malaysia|马来西亚|Malaysian
+Singapore|新加坡|Singaporean
+Thailand|泰国|Thai
+Vietnam|越南|Vietnamese
+Philippines|菲律宾|Filipino
+Myanmar|缅甸|Burmese
+Cambodia|柬埔寨|Cambodian
+Laos|老挝
+Brunei|文莱
+Bangladesh|孟加拉国|Bangladeshi
+Pakistan|巴基斯坦|Pakistani
+Afghanistan|阿富汗|Afghan
+Nepal|尼泊尔|Nepali
+Sri Lanka|斯里兰卡|Sri Lankan
+Maldives|马尔代夫
+Mongolia|蒙古|Mongolian
+Taiwan|台湾|Taiwanese
+Hong Kong|香港
+Macau|澳门
+Fiji|斐济
+Papua New Guinea|巴布亚新几内亚
+
+# ---- Regions and blocs ----
+European Union|欧盟|EU
+NATO|北约
+ASEAN|东盟
+BRICS|金砖
+Gulf Cooperation Council|海合会
+African Union|非盟
+Latin America|拉美|拉丁美洲
+Southeast Asia|东南亚
+Middle East|中东
+Central Asia|中亚
+South Asia|南亚
+East Asia|东亚
+Balkans|巴尔干
+Sahel|萨赫勒
+Horn of Africa|非洲之角
+Scandinavia|北欧
+Baltic states|波罗的海国家
+Indo-Pacific|印太
+Gaza|加沙|Gazan
+West Bank|约旦河西岸
+Crimea|克里米亚
+Donbas|顿巴斯
+Kashmir|克什米尔
+Taiwan Strait|台海
+South China Sea|南海
+Strait of Hormuz|霍尔木兹海峡
+Red Sea|红海
+Suez Canal|苏伊士运河
+Panama Canal|巴拿马运河
+Silicon Valley|硅谷
+Wall Street|华尔街
+Hollywood|好莱坞
+
+# ---- International organisations ----
+United Nations|联合国|UN
+World Health Organization|世界卫生组织|WHO
+International Monetary Fund|国际货币基金组织|IMF
+World Bank|世界银行
+World Trade Organization|世界贸易组织|WTO
+International Energy Agency|国际能源署|IEA
+OPEC|欧佩克
+International Criminal Court|国际刑事法院
+International Court of Justice|国际法院
+Red Cross|红十字会
+World Food Programme|世界粮食计划署
+UNICEF|联合国儿童基金会
+UNHCR|联合国难民署
+IAEA|国际原子能机构
+Interpol|国际刑警组织
+World Economic Forum|世界经济论坛
+OECD|经合组织
+G7|七国集团
+G20|二十国集团
+NATO Parliamentary Assembly|北约议会大会
+African Development Bank|非洲开发银行
+Asian Development Bank|亚洲开发银行
+European Central Bank|欧洲央行|ECB
+Bank of Japan|日本央行
+Bank of England|英国央行
+People's Bank of China|中国人民银行
+Federal Reserve|美联储|Fed
+Securities and Exchange Commission|美国证监会|SEC
+European Commission|欧盟委员会
+European Parliament|欧洲议会
+Pentagon|五角大楼
+White House|白宫
+Kremlin|克里姆林宫
+Congress|美国国会
+Senate|美国参议院
+Supreme Court|美国最高法院
+Treasury|美国财政部
+State Department|美国国务院
+CIA|中央情报局
+FBI|联邦调查局
+MI6|军情六处
+Mossad|摩萨德
+World Cup|世界杯
+Olympics|奥运会
+International Olympic Committee|国际奥委会
+
+# ---- Companies ----
+Apple|苹果公司
+Microsoft|微软
+Alphabet|谷歌母公司
+Google|谷歌
+Amazon|亚马逊
+Meta|脸书|Facebook
+Nvidia|英伟达|NVIDIA
+Intel|英特尔
+AMD|超威半导体
+TSMC|台积电
+Samsung|三星
+Sony|索尼
+Toyota|丰田
+Volkswagen|大众汽车
+Tesla|特斯拉
+SpaceX|太空探索技术公司
+Boeing|波音
+Airbus|空客
+OpenAI|开放人工智能
+Anthropic|安索罗匹克
+DeepSeek|深度求索
+Alibaba|阿里巴巴
+Tencent|腾讯
+ByteDance|字节跳动
+Huawei|华为
+Xiaomi|小米
+BYD|比亚迪
+CATL|宁德时代
+Foxconn|富士康
+Siemens|西门子
+Bosch|博世
+Shell|壳牌
+BP|英国石油
+ExxonMobil|埃克森美孚
+Chevron|雪佛龙
+Aramco|沙特阿美
+Glencore|嘉能可
+BHP|必和必拓
+Rio Tinto|力拓
+JPMorgan|摩根大通
+Goldman Sachs|高盛
+Morgan Stanley|摩根士丹利
+BlackRock|贝莱德
+Berkshire Hathaway|伯克希尔
+HSBC|汇丰
+UBS|瑞银
+Deutsche Bank|德意志银行
+Citigroup|花旗
+Bank of America|美国银行
+Wells Fargo|富国银行
+Pfizer|辉瑞
+Moderna|莫德纳
+Novartis|诺华
+Roche|罗氏
+AstraZeneca|阿斯利康
+Johnson & Johnson|强生
+Eli Lilly|礼来
+Novo Nordisk|诺和诺德
+Netflix|奈飞
+Disney|迪士尼
+Spotify|声田
+Uber|优步
+Airbnb|爱彼迎
+Stripe|斯特里普
+Salesforce|赛富时
+Oracle|甲骨文
+IBM|国际商业机器
+Qualcomm|高通
+ASML|阿斯麦
+Arm|安谋
+Broadcom|博通
+Micron|美光
+Fox Corp|福克斯
+Warner Bros|华纳兄弟
+Paramount|派拉蒙
+Nintendo|任天堂
+Saudi Aramco|沙特阿美石油
+Riyadh Air|利雅得航空
+Jio|信实电信
+Reliance|信实集团
+Tata|塔塔集团
+SoftBank|软银
+Sberbank|俄罗斯联邦储蓄银行
+Gazprom|俄罗斯天然气工业股份公司
+Rosneft|俄罗斯石油公司

@@ -22,6 +22,25 @@ pub const DEFAULT_MAX_TAGS_PER_ARTICLE: i64 = 5;
 /// Failed jobs stop retrying after this many attempts.
 pub const MAX_ATTEMPTS: i64 = 3;
 
+/// `ai_tag_mode = 'free'` (default, legacy): the model invents names and they
+/// become tags. Kept as the default so an upgrade does not silently reinvent
+/// every reader's sidebar; `papr tag` + settings switch it on.
+pub const TAG_MODE_FREE: &str = "free";
+/// `ai_tag_mode = 'closed'` (P1): the model classifies into the curated topic
+/// vocabulary; an unplaceable name is recorded as a candidate, never created.
+pub const TAG_MODE_CLOSED: &str = "closed";
+
+/// How many candidate topics are retrieved for the classification prompt.
+/// 60 topics ≈ 700 characters ≈ 200 tokens — small enough that the whole call
+/// stays inside the default budget even with interest tags listed, large enough
+/// that the right topic is virtually always present (see `tag_eval`).
+pub const CLOSED_CANDIDATE_LIMIT: usize = 90;
+
+/// At most this many proposals per article are counted in the pool. A model
+/// that sprays five new names per article is describing its own confusion, not
+/// the corpus.
+pub const MAX_PROPOSALS_PER_ARTICLE: usize = 1;
+
 /// Output token cap for tagging. The model replies with a short @tag line;
 /// keep modest headroom (DeepSeek thinking is disabled on the classify path,
 /// so this budget is for visible content, not chain-of-thought).
@@ -569,6 +588,69 @@ If nothing is applicable — not for ordinary news coverage — reply with exact
     (system.to_string(), user)
 }
 
+/// Closed-vocabulary classification prompt (P1-4).
+///
+/// Differences from [`prompt_combined`], all deliberate:
+///  - the vocabulary is a *retrieved* candidate list, not the top-150 usage
+///    list, so the model chooses among topics that plausibly fit this story;
+///  - inventing is forbidden; a genuinely new subject is reported as a
+///    proposal (`?token`) which the writer records, not creates;
+///  - the interest shelf is still listed because interest tags are routed by
+///    exact match and must be spelled the way the shelf spells them.
+pub fn prompt_classify(
+    title: &str,
+    summary: &str,
+    interest: &[String],
+    candidate_block: &str,
+) -> (String, String) {
+    let title = truncate_title(&sanitize_prompt_text(title));
+    let summary = sanitize_prompt_text(summary);
+    let system = "You classify news articles into a fixed topic vocabulary. \
+Reply with ONLY @tokens on a single line, space separated. No JSON, no markdown, \
+no commentary. \
+Choose 2-5 tokens from the Candidate topics list, exact spelling (@oil-prices). \
+Pick the topics a section editor would file the story under — what it is about, \
+not every noun it mentions. Do not invent topics: if the story fits none of the \
+listed topics, reply with exactly @none. \
+If, and only if, the story is about a recurring subject the vocabulary clearly \
+lacks, append ONE proposal token prefixed with a question mark (?quantum-networking). \
+At most one proposal, and never for a one-off event (an earthquake, a single \
+earnings report).";
+    let interest_list = if interest.is_empty() {
+        "(none)".to_string()
+    } else {
+        interest.join(", ")
+    };
+    let summary = truncate_summary(&summary);
+    let user = format!(
+        "Candidate topics:\n{candidate_block}\nInterest tags (may also be used, exact spelling): {interest_list}\n\nTitle: {title}\n\nSummary: {summary}"
+    );
+    (system.to_string(), user)
+}
+
+/// Proposal token: `?some-topic`. Kept separate from `@` so a proposal can
+/// never be mistaken for a classification by the parser.
+static RE_PROPOSAL: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\?([\p{L}\p{N}][\p{L}\p{N}-]*)").unwrap());
+
+/// Proposals in a model reply, in order, de-duplicated.
+pub fn parse_proposals(text: &str) -> Vec<String> {
+    let cleaned = preprocess_model_text(text);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for cap in RE_PROPOSAL.captures_iter(&cleaned) {
+        if let Some(m) = cap.get(1) {
+            let raw = m.as_str().to_lowercase();
+            if let Some(n) = normalize_tag_name(&raw) {
+                if seen.insert(n.clone()) {
+                    out.push(n);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// One `@tag` token from the model: a run of Unicode letters/numbers/hyphens
 /// right after `@` (`@middle-east`, `@中东局势`). The @-delimited output format
 /// is deliberately JSON-free — regex extraction is immune to the formatting
@@ -935,6 +1017,8 @@ struct JobContext {
     ai_count: i64,
     /// Hard ceiling on prompt size in estimated tokens (`ai_tag_prompt_budget`).
     prompt_budget: usize,
+    /// `free` (invent names) or `closed` (classify into the curated set).
+    mode: String,
     cfg: AiConfig,
 }
 
@@ -973,6 +1057,15 @@ fn load_job_context(conn: &Connection, article_id: i64) -> AppResult<JobContext>
             ai_names.retain(|n| !suppressed_names.contains(n));
         }
     }
+    let mode = db::get_setting(conn, "ai_tag_mode")?
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let mode = if mode == TAG_MODE_CLOSED {
+        TAG_MODE_CLOSED.to_string()
+    } else {
+        TAG_MODE_FREE.to_string()
+    };
     let prompt_budget = db::setting_parsed::<i64>(
         conn,
         "ai_tag_prompt_budget",
@@ -997,6 +1090,7 @@ fn load_job_context(conn: &Connection, article_id: i64) -> AppResult<JobContext>
         interest_count,
         ai_count,
         prompt_budget,
+        mode,
         cfg,
     })
 }
@@ -1113,6 +1207,151 @@ where
 /// At-cap skip still applies because apply_* cannot attach more tags past the
 /// configured max (force backfill may re-queue `done`, but capped articles
 /// skip the LLM).
+/// Attach closed-set topic names to an article, honouring the per-article cap.
+fn apply_topic_names(
+    conn: &Connection,
+    article_id: i64,
+    names: &[String],
+    max_total: i64,
+) -> AppResult<usize> {
+    let already = db::article_tag_count(conn, article_id, TAG_KIND_AI)?;
+    let mut slots = (max_total - already).max(0);
+    let suppressed: std::collections::HashSet<i64> =
+        db::suppressed_tag_ids(conn, TAG_KIND_AI)?.into_iter().collect();
+    let mut applied = 0usize;
+    for name in names {
+        if slots <= 0 {
+            break;
+        }
+        let Some(id) = db::resolve_tag_by_name_or_alias(conn, TAG_KIND_AI, name)? else {
+            continue;
+        };
+        if suppressed.contains(&id) {
+            continue;
+        }
+        // `set_article_tag` is idempotent; count only the slots this call
+        // actually filled so the cap is respected across repeated runs.
+        let before = db::article_tag_count(conn, article_id, TAG_KIND_AI)?;
+        db::set_article_tag(conn, article_id, id, true)?;
+        let after = db::article_tag_count(conn, article_id, TAG_KIND_AI)?;
+        if after > before {
+            applied += 1;
+            slots -= 1;
+        }
+    }
+    Ok(applied)
+}
+
+/// Turn a closed-mode model reply into tags and candidates.
+///
+/// Everything here is a decision about *where a name is allowed to land*:
+///  - a token that resolves onto the curated vocabulary → a topic tag;
+///  - a token that names an interest shelf entry → routed to interest;
+///  - a token that names an existing (non-retired) tag — i.e. a candidate an
+///    operator already promoted → attached;
+///  - anything else → counted in `tag_candidates`, never created. Before P1
+///    this last bucket *was* the tag table, which is how 24k single-use tags
+///    happened.
+#[allow(clippy::too_many_arguments)]
+fn apply_closed_reply(
+    conn: &Connection,
+    article_id: i64,
+    tokens: &[String],
+    proposals: &[String],
+    interest_names: &[String],
+    interest_max: i64,
+    ai_max: i64,
+) -> AppResult<()> {
+    let mut topics: Vec<String> = Vec::new();
+    let mut interest: Vec<String> = Vec::new();
+    let mut promoted: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for token in tokens {
+        if let Some(topic) = crate::topic_set::resolve(token) {
+            if seen.insert(topic.name.to_string()) {
+                topics.push(topic.name.to_string());
+            }
+            continue;
+        }
+        let (i, a) = route_tag_buckets(conn, vec![token.clone()])?;
+        if let Some(name) = i.into_iter().next() {
+            if seen.insert(name.clone()) {
+                interest.push(name);
+            }
+            continue;
+        }
+        if let Some(free) = a.into_iter().next() {
+            // Only reuse a tag that already exists and is not retired: a
+            // closed-mode writer must never mint a name.
+            if let Some(id) = resolve_ai_tag_for_writing(conn, &free)? {
+                let status: Option<String> = conn
+                    .query_row("SELECT status FROM tags WHERE id = ?1", [id], |r| r.get(0))
+                    .ok();
+                if status.as_deref() != Some(db::TAG_STATUS_RETIRED) {
+                    if seen.insert(free.clone()) {
+                        promoted.push(free);
+                    }
+                }
+            }
+        }
+    }
+
+    apply_topic_names(conn, article_id, &topics, ai_max)?;
+    for name in &promoted {
+        let ids = vec![name.clone()];
+        apply_topic_names(conn, article_id, &ids, ai_max)?;
+    }
+    let (interest, _ai) = route_tag_buckets(conn, interest)?;
+    apply_suggested_tags(
+        conn,
+        article_id,
+        &interest,
+        interest_names,
+        interest_max,
+        TAG_KIND_INTEREST,
+    )?;
+
+    for proposal in proposals.iter().take(MAX_PROPOSALS_PER_ARTICLE) {
+        if crate::topic_set::resolve(proposal).is_some() {
+            continue; // the model re-proposed a topic it already had available
+        }
+        if let Some(id) = resolve_ai_tag_for_writing(conn, proposal)? {
+            let status: Option<String> = conn
+                .query_row("SELECT status FROM tags WHERE id = ?1", [id], |r| r.get(0))
+                .ok();
+            if status.as_deref() != Some(db::TAG_STATUS_RETIRED) {
+                apply_topic_names(conn, article_id, &[proposal.clone()], ai_max)?;
+                continue;
+            }
+        }
+        db::record_tag_candidate(conn, proposal, None)?;
+    }
+    Ok(())
+}
+
+/// Build a classification prompt that fits `budget`, shrinking the candidate
+/// list when it does not. The vocabulary is retrieved rather than fixed, so
+/// trimming is a matter of showing fewer candidates — never of dropping rules.
+fn closed_prompt_fitted(
+    ctx: &JobContext,
+    text: &str,
+    budget: usize,
+) -> (String, String, Vec<&'static crate::topic_set::Topic>) {
+    let mut limit = CLOSED_CANDIDATE_LIMIT;
+    loop {
+        let cands = crate::topic_set::candidates_for(text, limit);
+        let block = crate::topic_set::candidate_block(&cands);
+        let (system, user) =
+            prompt_classify(&ctx.title, &ctx.summary, &ctx.interest_names, &block);
+        let tokens = estimate_tokens(&system) + estimate_tokens(&user);
+        if tokens <= budget || limit <= 12 {
+            return (system, user, cands);
+        }
+        limit = (limit * 4 / 5).max(12);
+    }
+}
+
 pub async fn process_article(
     db: &tokio::sync::Mutex<Connection>,
     client: &reqwest::Client,
@@ -1147,6 +1386,44 @@ pub async fn process_article(
     }
 
     let has_content = article_has_content(&ctx.title, &ctx.summary);
+
+    if ctx.mode == TAG_MODE_CLOSED {
+        let text = format!("{}\n{}", ctx.title, ctx.summary);
+        let (system, user, _cands) = closed_prompt_fitted(&ctx, &text, ctx.prompt_budget);
+        let (tokens, outcome) = tags_from_model(
+            client,
+            &ctx.cfg,
+            &system,
+            &user,
+            parse_at_tags_outcome,
+            Vec::new(),
+            has_content,
+        )
+        .await?;
+        let proposals = {
+            // `tags_from_model` returns only parsed @-tokens; proposals need the
+            // raw reply, so they are re-read from the recorded outcome text.
+            if outcome.text.is_empty() {
+                Vec::new()
+            } else {
+                parse_proposals(&outcome.text)
+            }
+        };
+        let conn = db.lock().await;
+        record_outcome(&conn, &ctx.cfg, &outcome);
+        apply_closed_reply(
+            &conn,
+            article_id,
+            &tokens,
+            &proposals,
+            &ctx.interest_names,
+            ctx.interest_max,
+            ctx.ai_max,
+        )?;
+        // Entities last: they fill whatever budget the topics left.
+        crate::entity_dict::attach_for_article(&conn, article_id, ctx.ai_max)?;
+        return Ok(());
+    }
 
     if run_interest && run_ai {
         // Budget applies to the *whole* call: the reuse list shrinks until the

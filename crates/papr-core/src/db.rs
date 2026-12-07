@@ -756,6 +756,67 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
             END;
             "#,
         ),
+        // v38 — closed-vocabulary tagging (P1).
+        //
+        // The free-form writer created 24,491 tags used exactly once (65% of the
+        // vocabulary): every article minted its own near-synonym, so the table
+        // grew without bound and the sidebar filled with noise. P1 inverts the
+        // direction: the model *classifies into* a curated closed set
+        // (`data/topic-set.json`, Domain → Topic → aliases) and anything it
+        // cannot place becomes a *candidate* that is observed before it is
+        // allowed to become a tag.
+        //
+        // - `tags.status`      lifecycle: `active` (in use) | `trial` (observed,
+        //                      visible but not promoted) | `retired` (hidden from
+        //                      the sidebar, article links kept).
+        // - `tags.namespace`   provenance: `closed` (member of the curated set)
+        //                      | `entity` (dictionary match: country/org/person)
+        //                      | `free` (legacy free-form tag, pre-P1).
+        // - `tag_candidates`   the pool `@new:` proposals land in. One row per
+        //                      proposed name; `hits` counts independent
+        //                      proposals, so a genuinely new topic earns
+        //                      promotion instead of being created on first sight.
+        // - `tag_gov_log`      one row per governance action (promote / retire /
+        //                      merge), so the settings page can say what the
+        //                      janitor did and why.
+        //
+        // Backfill: every pre-existing tag becomes `active`; the namespace is
+        // `free` because none of them came from the curated set (the closed-set
+        // sync runs in app startup, not in SQL — the vocabulary lives in Rust).
+        M::up(
+            r#"
+            ALTER TABLE tags ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+            ALTER TABLE tags ADD COLUMN namespace TEXT;
+
+            UPDATE tags SET namespace = CASE WHEN kind = 'interest' THEN 'closed' ELSE 'free' END;
+            CREATE INDEX idx_tags_namespace ON tags(namespace);
+            CREATE INDEX idx_tags_status ON tags(status);
+
+            CREATE TABLE tag_candidates (
+                id           INTEGER PRIMARY KEY,
+                name         TEXT NOT NULL,
+                kind         TEXT NOT NULL DEFAULT 'ai',
+                surface      TEXT NOT NULL,
+                domain       TEXT,
+                parent_hint  TEXT,
+                hits         INTEGER NOT NULL DEFAULT 1,
+                first_seen   TEXT NOT NULL DEFAULT (datetime('now')),
+                last_seen    TEXT NOT NULL DEFAULT (datetime('now')),
+                promoted_tag INTEGER REFERENCES tags(id) ON DELETE SET NULL,
+                rejected_at  TEXT,
+                UNIQUE(kind, surface)
+            );
+            CREATE INDEX idx_tag_candidates_hits ON tag_candidates(hits DESC);
+
+            CREATE TABLE tag_gov_log (
+                id         INTEGER PRIMARY KEY,
+                action     TEXT NOT NULL,
+                detail     TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX idx_tag_gov_log_created ON tag_gov_log(created_at DESC);
+            "#,
+        ),
     ])
 });
 
@@ -5167,6 +5228,215 @@ pub fn set_tag_domain(conn: &Connection, id: i64, domain: Option<&str>) -> AppRe
         return Err(AppError::code("tagNotFound"));
     }
     Ok(())
+}
+
+/// Namespace values for `tags.namespace` (v38).
+pub const TAG_NAMESPACE_CLOSED: &str = "closed";
+pub const TAG_NAMESPACE_ENTITY: &str = "entity";
+pub const TAG_NAMESPACE_FREE: &str = "free";
+
+/// Lifecycle values for `tags.status` (v38).
+pub const TAG_STATUS_ACTIVE: &str = "active";
+pub const TAG_STATUS_TRIAL: &str = "trial";
+pub const TAG_STATUS_RETIRED: &str = "retired";
+
+/// Fold a candidate name to its uniqueness key (lowercase, alphanumerics only).
+///
+/// Same shape as the tag-identity key used elsewhere: `Oil Prices`, `oil-prices`
+/// and `oilprices` are one candidate, so five feeds proposing the same new
+/// topic accumulate five `hits` instead of five rows.
+fn candidate_surface(name: &str) -> String {
+    name.trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// Record a model proposal that the closed vocabulary could not place.
+///
+/// This is the *only* way a new name enters the system now: it is counted, not
+/// created. Promotion (see [`promote_tag_candidate`]) decides later whether it
+/// deserves to be a tag.
+pub fn record_tag_candidate(
+    conn: &Connection,
+    name: &str,
+    domain: Option<&str>,
+) -> AppResult<Option<i64>> {
+    let surface = candidate_surface(name);
+    if surface.is_empty() {
+        return Ok(None);
+    }
+    let display = name.trim();
+    if display.is_empty() {
+        return Ok(None);
+    }
+    conn.execute(
+        "INSERT INTO tag_candidates(name, kind, surface, domain, hits)
+         VALUES (?1, ?2, ?3, ?4, 1)
+         ON CONFLICT(kind, surface) DO UPDATE SET
+             hits      = hits + 1,
+             last_seen = datetime('now'),
+             name      = excluded.name,
+             domain    = COALESCE(excluded.domain, tag_candidates.domain)",
+        params![display, TAG_KIND_AI, surface, domain],
+    )?;
+    let id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM tag_candidates WHERE kind = ?1 AND surface = ?2",
+            params![TAG_KIND_AI, surface],
+            |r| r.get(0),
+        )
+        .ok();
+    Ok(id)
+}
+
+/// One row of the candidate pool, as shown in the review UI / CLI.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagCandidate {
+    pub id: i64,
+    pub name: String,
+    pub hits: i64,
+    pub domain: Option<String>,
+    pub first_seen: String,
+    pub last_seen: String,
+    pub promoted_tag: Option<i64>,
+    pub rejected_at: Option<String>,
+}
+
+/// Candidates awaiting a decision, busiest first. Rejected/promoted rows are
+/// excluded: the queue is a backlog, not a history.
+pub fn list_tag_candidates(conn: &Connection, limit: i64) -> AppResult<Vec<TagCandidate>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, hits, domain, first_seen, last_seen, promoted_tag, rejected_at
+           FROM tag_candidates
+          WHERE promoted_tag IS NULL AND rejected_at IS NULL
+          ORDER BY hits DESC, last_seen DESC
+          LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit.max(0)], |r| {
+        Ok(TagCandidate {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            hits: r.get(2)?,
+            domain: r.get(3)?,
+            first_seen: r.get(4)?,
+            last_seen: r.get(5)?,
+            promoted_tag: r.get(6)?,
+            rejected_at: r.get(7)?,
+        })
+    })?;
+    Ok(rows.filter_map(Result::ok).collect())
+}
+
+/// Reject a candidate for good: it will not be proposed again by the governance
+/// pass (the writer keeps counting, so a genuine surge is still visible).
+pub fn reject_tag_candidate(conn: &Connection, id: i64) -> AppResult<()> {
+    conn.execute(
+        "UPDATE tag_candidates SET rejected_at = datetime('now') WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Promote a candidate into a real tag.
+///
+/// The tag is created `namespace='free'`, `status='trial'`: it is attachable
+/// (the closed-mode writer accepts a proposal that names an existing non-retired
+/// tag) but it is *not* part of the curated vocabulary, so it never appears in
+/// the classification prompt. That is the whole point of the pool — a new topic
+/// earns existence first, prompt membership only by an operator editing
+/// `data/topic-set.json`.
+pub fn promote_tag_candidate(conn: &Connection, id: i64) -> AppResult<Option<i64>> {
+    let row: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT name, domain FROM tag_candidates WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    let Some((name, domain)) = row else {
+        return Ok(None);
+    };
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM tags WHERE kind = ?1 AND name = ?2 COLLATE NOCASE",
+            params![TAG_KIND_AI, name],
+            |r| r.get(0),
+        )
+        .ok();
+    let tag_id = match existing {
+        Some(id) => {
+            conn.execute(
+                "UPDATE tags SET status = 'active' WHERE id = ?1 AND status = 'retired'",
+                [id],
+            )?;
+            id
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO tags(name, kind, namespace, tag_type, domain, status, created_at)
+                 VALUES (?1, ?2, 'free', 'topic', ?3, 'trial', datetime('now'))",
+                params![name, TAG_KIND_AI, domain],
+            )?;
+            conn.last_insert_rowid()
+        }
+    };
+    conn.execute(
+        "UPDATE tag_candidates SET promoted_tag = ?2 WHERE id = ?1",
+        params![id, tag_id],
+    )?;
+    log_tag_gov(conn, "promote", &format!("{name} -> tag #{tag_id}"))?;
+    Ok(Some(tag_id))
+}
+
+/// Retire free tags that carry no articles.
+///
+/// The P0 period ended with 24,491 ai tags used exactly once and a further
+/// ~8k used 2-4 times; the ones that lost all their articles are dead weight in
+/// every tag list query. Only `namespace='free'` (never curated, never entity)
+/// rows older than `min_age_days` qualify, and retirement is a soft delete:
+/// `article_tags` rows survive, so nothing a reader saved disappears.
+pub fn retire_empty_free_tags(conn: &Connection, min_age_days: i64) -> AppResult<usize> {
+    let n = conn.execute(
+        "UPDATE tags
+            SET status = 'retired'
+          WHERE namespace = 'free'
+            AND status <> 'retired'
+            AND COALESCE((SELECT total FROM tag_stats WHERE tag_id = tags.id), 0) = 0
+            -- Legacy rows predate v34 and carry NULL created_at: they are the
+            -- oldest tags in the table, so they are eligible. A tag promoted
+            -- moments ago must NOT be: it is empty until the next article is
+            -- tagged, and retiring it on the same pass would drop it instantly.
+            AND COALESCE(created_at, '1970-01-01') <= datetime('now', ?1)",
+        params![format!("-{} days", min_age_days.max(0))],
+    )?;
+    if n > 0 {
+        log_tag_gov(conn, "retire", &format!("{n} empty free tags"))?;
+    }
+    Ok(n)
+}
+
+/// Append one governance action to the audit log.
+pub fn log_tag_gov(conn: &Connection, action: &str, detail: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO tag_gov_log(action, detail) VALUES (?1, ?2)",
+        params![action, detail],
+    )?;
+    Ok(())
+}
+
+/// Latest governance actions, newest first.
+pub fn recent_tag_gov_log(conn: &Connection, limit: i64) -> AppResult<Vec<(String, String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT action, detail, created_at FROM tag_gov_log
+          ORDER BY id DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit.max(0)], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })?;
+    Ok(rows.filter_map(Result::ok).collect())
 }
 
 #[cfg(test)]

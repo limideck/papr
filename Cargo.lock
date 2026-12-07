@@ -3641,6 +3641,7 @@ dependencies = [
 name = "papr-core"
 version = "0.15.0"
 dependencies = [
+ "aho-corasick",
  "ammonia",
  "anyhow",
  "chrono",

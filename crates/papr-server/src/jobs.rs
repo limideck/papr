@@ -48,6 +48,7 @@ pub fn spawn_background_jobs(state: AppState) {
     tokio::spawn(wordcloud_backfill_loop(state.clone()));
     tokio::spawn(balance_snapshot_loop(state.clone()));
     tokio::spawn(tag_stats_loop(state.clone()));
+    tokio::spawn(tag_gov_loop(state.clone()));
     tokio::spawn(meili_sync_loop(state));
 }
 
@@ -69,6 +70,39 @@ async fn tag_stats_loop(state: AppState) {
             }
         }
         tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    }
+}
+
+/// Daily tag governance: promote proposals that proved themselves, expire the
+/// ones that never came back, retire free tags that lost their last article.
+///
+/// Runs unattended, so it waits one minute after boot (the tag counters and the
+/// vocabulary sync go first) and then every 24h. The pass is idempotent and
+/// only touches tags nobody is attached to plus the candidate backlog; anything
+/// it does is reversible through the soft-delete columns and `tag_gov_log`.
+async fn tag_gov_loop(state: AppState) {
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    loop {
+        {
+            let conn = state.db.lock().await;
+            let cfg = papr_core::tag_gov::GovConfig::from_settings(&conn);
+            match papr_core::tag_gov::run_once(&conn, cfg, true) {
+                Ok(r) => {
+                    if !r.promoted.is_empty() || !r.rejected.is_empty() || r.retired > 0 {
+                        tracing::info!(
+                            promoted = r.promoted.len(),
+                            rejected = r.rejected.len(),
+                            retired = r.retired,
+                            "tag governance pass"
+                        );
+                    } else {
+                        tracing::debug!("tag governance pass: nothing to do");
+                    }
+                }
+                Err(e) => tracing::warn!("tag governance failed: {e}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
     }
 }
 
