@@ -313,6 +313,45 @@ P1 是真正的机制改造，**必须先在本地用线上数据副本验证**�
 
 ---
 
+#### 计划文件的人工复核结果：LLM 聚类本身也不可靠
+
+把 tidy 产出的 23 组逐条过了一遍，能直接用的只有 8 组（单复数/大小写/中英对照：`bond/bonds`、`bank/banks`、`flood/floods`、`poll/polling`、`ECB/european-central-bank`、`尼泊尔/Nepal`、`luxury/luxury goods`、`US Navy/navy`）。剩下 15 组是错合，而且错得不轻：
+
+| 组 | 内容 | 问题 |
+|---|---|---|
+| Democrats / 共和党 | 民主党和共和党 | 语义相反 |
+| latam / 墨西哥 | 拉美 vs 一个国家 | 上下位混淆 |
+| supreme / court + supreme + law | 三个不同概念并成一个 | 过度合并 |
+| interest / monetary | 利息 vs 货币 | 不同概念 |
+| data breach / privacy | 事件 vs 概念 | 不同概念 |
+| Treasury yields / 美国国债 | 收益率 vs 债券 | 不同概念 |
+| 选举 / 政治 + 选举 | 政治把选举吞掉 | 上下位混淆 |
+| 安全 / 安全 + public safety | 跨语言、跨层级 | 过度合并 |
+| 货币政策 / 货币政策 + 利率 | 政策 vs 价格 | 不同概念 |
+| 贸易 / 贸易 + 贸易战 | 贸易战被吞 | 丢失冲突性 |
+
+结论：**23 组合并里只有 8 组可用，且都是零判断成本的形态归一**——这恰恰是 `deterministic_groups`（surface_key 折叠）能零成本做掉的部分，说明 LLM 聚类在这批数据上没有带来增量。P0-1 的 `--apply` 因此**没有在线上执行**：改动 16 个标签、收益可以忽略，风险却不为零。
+
+真正的结论落在这里：**打标环节的"自由生成 + 事后聚类"这条路整体不成立**，不是聚类质量调参能救的。P1 的闭集主题 + 候选池要一次性做掉，别指望 tidy 兜底。
+
+#### 实施记录（2026-12-07，v0.1.29 已上线）
+
+| 项 | 结果 |
+|---|---|
+| 分支 | `feat/tag-scale-p0` → fast-forward 合入 `main`，tag `v0.1.29` |
+| v37 迁移 | 线上库首次启动 `Database migrated to version 37`，含回填共约 2.5s；`tag_stats` 37,553 行、`tag_unread` 150,212 行 |
+| `/api/tags?kind=ai&scope=hot&limit=200` | **29ms / 24.2KB**（改造前 0.85s / 4.2MB） |
+| `/api/tags`（默认） | 8ms / 24.2KB |
+| `/api/tags?scope=all&limit=200&offset=200` | 55ms / 22.5KB |
+| `/api/tags?q=ai` | 23ms，命中 1,534 个 |
+| 计数一致性 | 线上 top-3000 标签逐个对账，drift = 0 |
+| 进程健康 | 重启后 4s 内 200，RSS 84MB，FD 23 |
+| 部署前备份 | `/product/backup/papr-pre-v0.1.29.db.zst`（567MB，`sqlite3 .backup` 后 zstd） |
+
+回滚路径：`bin.old`/`dist.old` 保留在 `/product/papr/`，回退即换目录 + 重启；v37 只加表，旧二进制能照常读。
+
+---
+
 ## 9. 参考
 
 - AgenticTagger：开放式生成导致 high cardinality，改为"先建低基数层级词表，再在词表内分配" —— https://www.alphaxiv.org/abs/2602.05945
