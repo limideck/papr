@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Market radar",
-    "description": "Adds a Market radar panel to the sidebar: CNINFO announcements, the A-share market, sector heat, Eastmoney quotes, fund flow, policy news and F10 statements in one view, plus a company briefing weighted by purpose (investing, job hunting, partnership, M&A, regulatory risk). Open it from the radar icon in the sidebar, then switch between Market overview, Announcement radar, Company view and Company briefing. All data is fetched on this machine from public endpoints (CNINFO, dapan.app, Eastmoney); nothing is written to the workspace or uploaded. The overview refreshes every 90 seconds and company pages load on demand. Indicators and scores are heuristics over public data, not investment advice. Turning the plugin off removes the panel and its local /dsh-market-radar/api endpoints."
-  }
-}

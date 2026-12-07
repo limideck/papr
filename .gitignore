@@ -69,3 +69,6 @@ backups/
 
 # CodeGraph local index
 .codegraph/
+
+# unrelated local project sitting in the repo dir; never commit
+/dsh-market-radar/
