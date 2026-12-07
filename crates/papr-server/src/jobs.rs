@@ -47,7 +47,29 @@ pub fn spawn_background_jobs(state: AppState) {
     }
     tokio::spawn(wordcloud_backfill_loop(state.clone()));
     tokio::spawn(balance_snapshot_loop(state.clone()));
+    tokio::spawn(tag_stats_loop(state.clone()));
     tokio::spawn(meili_sync_loop(state));
+}
+
+/// Rebuild the v37 tag counters (`tag_stats` / `tag_unread`).
+///
+/// Triggers keep them correct for every write path, so this is a safety net,
+/// not the mechanism: it heals a DB that was restored from a copy taken with
+/// the triggers missing, and it drops counter rows for tags that lost their
+/// last article. One pass right after boot means a deploy never serves counts
+/// that predate the upgrade; after that it is cheap enough to run every 6h.
+async fn tag_stats_loop(state: AppState) {
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    loop {
+        {
+            let conn = state.db.lock().await;
+            match papr_core::db::refresh_tag_stats(&conn) {
+                Ok(()) => tracing::debug!("tag counters refreshed"),
+                Err(e) => tracing::warn!("tag counter refresh failed: {e}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    }
 }
 
 /// Push queued article changes to the Meilisearch index. Runs whenever Meili

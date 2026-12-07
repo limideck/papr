@@ -42,6 +42,15 @@ pub async fn status(
         "articlesInWindow": window.articles,
         "untaggedInWindow": window.untagged,
         "taggedInWindow": window.tagged,
+        // Prompts shrunk by the hard budget since boot. Non-zero means the
+        // reuse vocabulary no longer fits the per-call ceiling and the tail is
+        // being dropped — a signal to tidy the vocabulary, not a failure.
+        "promptTrims": papr_core::auto_tag::prompt_trim_count(),
+        "promptBudget": db::setting_parsed::<i64>(
+            &conn,
+            "ai_tag_prompt_budget",
+            papr_core::auto_tag::DEFAULT_TAG_PROMPT_TOKEN_BUDGET,
+        ),
     })))
 }
 

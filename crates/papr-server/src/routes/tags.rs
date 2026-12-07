@@ -14,18 +14,58 @@ use serde_json::{json, Value};
 pub struct ListQuery {
     /// Optional `interest` | `ai` filter.
     pub kind: Option<String>,
+    /// `hot` (default) — tags that carry articles, hottest first, capped by
+    /// `limit`. `all` — the whole vocabulary in curated order, for the
+    /// management screen. Anything else is a 400 rather than a silent default,
+    /// because guessing here hides client bugs.
+    pub scope: Option<String>,
+    /// Case-insensitive substring match on the tag name.
+    pub q: Option<String>,
+    /// Page size. Defaults to 200 and clamps to 1000 — the UI never needs the
+    /// whole 37k-row vocabulary and can no longer accidentally ask for it.
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+    /// Comma-separated ids: fetch exactly these tags regardless of scope.
+    pub ids: Option<String>,
 }
 
+/// `GET /api/tags` — a page of the vocabulary with counts.
+///
+/// Returns `{ items, total }`. Callers that used to get a bare array now get a
+/// page plus the size of the full result set, so paging and "200 / 3007"
+/// headers work without a second round trip.
 pub async fn list(
     State(state): State<AppState>,
     user: AuthUser,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
+    let scope = match q.scope.as_deref() {
+        None => user_db::TagScope::Hot,
+        Some(raw) => user_db::TagScope::parse(raw)
+            .ok_or_else(|| AppError::other(format!("unknown scope '{raw}', expected hot|all")))?,
+    };
+    // Junk ids are skipped rather than 400'd: the caller is re-hydrating
+    // labels for the current view, and one stale id must not blank the header.
+    let ids: Vec<i64> = q
+        .ids
+        .as_deref()
+        .map(|raw| {
+            raw.split(',')
+                .filter_map(|s| s.trim().parse::<i64>().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let query = user_db::TagPageQuery {
+        kind: q.kind.as_deref(),
+        scope,
+        q: q.q.as_deref(),
+        limit: q.limit.unwrap_or(user_db::TAG_PAGE_DEFAULT_LIMIT),
+        offset: q.offset.unwrap_or(0),
+        ids: if ids.is_empty() { None } else { Some(&ids) },
+    };
     let conn = state.db_reader.lock().await;
-    let kind = q.kind.as_deref();
-    Ok(Json(json!(
-        user_db::list_tags_for_user(&conn, user.id(), kind).map_err(ApiError::from)?
-    )))
+    let page = user_db::list_tags_page(&conn, user.id(), &query).map_err(ApiError::from)?;
+    Ok(Json(json!(page)))
 }
 
 #[derive(Deserialize)]

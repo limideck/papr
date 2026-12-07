@@ -468,7 +468,7 @@ pub fn parse_tag_payload(text: &str) -> AppResult<Vec<String>> {
 }
 
 pub fn prompt_interest(title: &str, summary: &str, existing: &[String]) -> (String, String) {
-    let title = sanitize_prompt_text(title);
+    let title = truncate_title(&sanitize_prompt_text(title));
     let summary = sanitize_prompt_text(summary);
     let system = "You tag news articles for an RSS reader. \
 Reply with ONLY the tags on a single line, each prefixed with @ and separated \
@@ -493,7 +493,7 @@ general news — reply with exactly @none.";
 }
 
 pub fn prompt_ai(title: &str, summary: &str, existing_ai: &[String]) -> (String, String) {
-    let title = sanitize_prompt_text(title);
+    let title = truncate_title(&sanitize_prompt_text(title));
     let summary = sanitize_prompt_text(summary);
     let system = "You tag news articles for an RSS reader. \
 Reply with ONLY the tags on a single line, each prefixed with @ and separated \
@@ -534,7 +534,7 @@ pub fn prompt_combined(
     interest: &[String],
     existing_ai: &[String],
 ) -> (String, String) {
-    let title = sanitize_prompt_text(title);
+    let title = truncate_title(&sanitize_prompt_text(title));
     let summary = sanitize_prompt_text(summary);
     let system = "You tag news articles for an RSS reader. \
 Reply with ONLY the tags on a single line, each prefixed with @ and separated \
@@ -615,6 +615,84 @@ fn parse_at_tags_outcome(text: &str) -> JsonParseOutcome<Vec<String>> {
 /// Back-compat alias for the closed-vocab interest prompt.
 pub fn prompt_for(title: &str, summary: &str, existing: &[String]) -> (String, String) {
     prompt_interest(title, summary, existing)
+}
+
+/// Titles are unbounded in the DB (some feeds dump a whole lead paragraph).
+/// 300 chars is enough to name the story and keeps the prompt budgetable.
+fn truncate_title(title: &str) -> String {
+    let t = title.trim();
+    if t.chars().count() <= 300 {
+        t.to_string()
+    } else {
+        t.chars().take(300).collect()
+    }
+}
+
+/// Rough token count, good enough to enforce a budget without a tokenizer
+/// dependency: ~4 ASCII chars per token, ~1 token per CJK char. It only has to
+/// be right about *scale* — the cost we are guarding against is a prompt that
+/// silently grows 10-20x (August averaged 19.5k prompt tokens per tagging call).
+pub fn estimate_tokens(text: &str) -> usize {
+    let mut ascii = 0usize;
+    let mut wide = 0usize;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii += 1;
+        } else {
+            wide += 1;
+        }
+    }
+    ascii.div_ceil(4) + wide
+}
+
+/// Hard per-call prompt budget. The reuse vocabulary is the only part that
+/// grows with the data, so this is what bounds cost as the tag table grows:
+/// a tagging call can no longer cost more because a settings change or a tidy
+/// pass left a longer list behind.
+pub const DEFAULT_TAG_PROMPT_TOKEN_BUDGET: i64 = 1200;
+/// Below this the prompt would lose its format rules — refuse to trim further.
+pub const MIN_TAG_PROMPT_TOKEN_BUDGET: i64 = 400;
+
+/// Count of prompts that had to be shrunk, for the ops status endpoint.
+static PROMPT_TRIMS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn prompt_trim_count() -> u64 {
+    PROMPT_TRIMS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Build a prompt that fits `budget`, dropping names from the tail of the
+/// reuse vocabulary until it does.
+///
+/// The list is usage-ranked, so the tail is exactly what the model rarely
+/// needs; dropping it loses almost no reuse coverage but removes the
+/// unbounded cost. Trimming is 20% at a time so a pathological list costs a
+/// handful of rebuilds rather than one per name.
+fn fit_prompt(
+    budget: usize,
+    names: &[String],
+    build: &dyn Fn(&[String]) -> (String, String),
+) -> (String, String, usize) {
+    let mut names = names.to_vec();
+    let mut dropped = 0usize;
+    loop {
+        let (system, user) = build(&names);
+        let used = estimate_tokens(&system) + estimate_tokens(&user);
+        if used <= budget || names.is_empty() {
+            if dropped > 0 {
+                PROMPT_TRIMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                log::warn!(
+                    "auto-tag prompt over budget ({used} > {budget} tokens): \
+                     dropped {dropped} reuse names, kept {}",
+                    names.len()
+                );
+            }
+            return (system, user, dropped);
+        }
+        let cut = (names.len() / 5).max(1);
+        let keep = names.len().saturating_sub(cut);
+        names.truncate(keep);
+        dropped += cut;
+    }
 }
 
 fn truncate_summary(summary: &str) -> String {
@@ -855,6 +933,8 @@ struct JobContext {
     ai_max: i64,
     interest_count: i64,
     ai_count: i64,
+    /// Hard ceiling on prompt size in estimated tokens (`ai_tag_prompt_budget`).
+    prompt_budget: usize,
     cfg: AiConfig,
 }
 
@@ -893,6 +973,12 @@ fn load_job_context(conn: &Connection, article_id: i64) -> AppResult<JobContext>
             ai_names.retain(|n| !suppressed_names.contains(n));
         }
     }
+    let prompt_budget = db::setting_parsed::<i64>(
+        conn,
+        "ai_tag_prompt_budget",
+        DEFAULT_TAG_PROMPT_TOKEN_BUDGET,
+    )
+    .max(MIN_TAG_PROMPT_TOKEN_BUDGET) as usize;
     let cfg = AiConfig::new(
         db::get_setting(conn, "ai_provider")?,
         db::get_setting(conn, "ai_api_key")?,
@@ -910,6 +996,7 @@ fn load_job_context(conn: &Connection, article_id: i64) -> AppResult<JobContext>
         ai_max,
         interest_count,
         ai_count,
+        prompt_budget,
         cfg,
     })
 }
@@ -1062,10 +1149,15 @@ pub async fn process_article(
     let has_content = article_has_content(&ctx.title, &ctx.summary);
 
     if run_interest && run_ai {
-        let (system, user) =
-            prompt_combined(
-                &ctx.title, &ctx.summary, &ctx.interest_names, &ctx.ai_names,
-            );
+        // Budget applies to the *whole* call: the reuse list shrinks until the
+        // prompt fits, so cost cannot creep with the vocabulary.
+        let (system, user, _dropped) = fit_prompt(
+            ctx.prompt_budget,
+            &ctx.ai_names,
+            &|names| {
+                prompt_combined(&ctx.title, &ctx.summary, &ctx.interest_names, names)
+            },
+        );
         let (flat, outcome) = tags_from_model(
             client,
             &ctx.cfg,
@@ -1097,7 +1189,11 @@ pub async fn process_article(
     }
 
     if run_interest {
-        let (system, user) = prompt_interest(&ctx.title, &ctx.summary, &ctx.interest_names);
+        let (system, user, _dropped) = fit_prompt(
+            ctx.prompt_budget,
+            &ctx.interest_names,
+            &|names| prompt_interest(&ctx.title, &ctx.summary, names),
+        );
         let (suggested, outcome) = tags_from_model(
             client,
             &ctx.cfg,
@@ -1126,7 +1222,9 @@ pub async fn process_article(
     }
 
     // AI-only path.
-    let (system, user) = prompt_ai(&ctx.title, &ctx.summary, &ctx.ai_names);
+    let (system, user, _dropped) = fit_prompt(ctx.prompt_budget, &ctx.ai_names, &|names| {
+        prompt_ai(&ctx.title, &ctx.summary, names)
+    });
     let (suggested, outcome) = tags_from_model(
         client,
         &ctx.cfg,
@@ -1390,6 +1488,57 @@ Final: {"tags":["Rust","Go"]}"#;
         // Bare comparison must not be treated as HTML.
         assert_eq!(sanitize_prompt_text("a < b and c > d"), "a < b and c > d");
         assert_eq!(sanitize_prompt_text("  lots   of\n\nspace  "), "lots of space");
+    }
+
+    #[test]
+    fn estimate_tokens_roughly_tracks_script_width() {
+        // ASCII: ~4 chars per token. CJK: ~1 token per char.
+        assert_eq!(estimate_tokens("abcd"), 1);
+        assert_eq!(estimate_tokens("abcdefgh"), 2);
+        assert_eq!(estimate_tokens("中东局势"), 4);
+        assert_eq!(estimate_tokens(""), 0);
+    }
+
+    #[test]
+    fn oversized_reuse_list_is_trimmed_to_budget() {
+        // 2,000 names is far past any sane list; the prompt must still come out
+        // under budget instead of shipping a multi-thousand-token request.
+        let names: Vec<String> = (0..2000).map(|i| format!("topic-number-{i}")).collect();
+        let budget = 1200usize;
+        let (system, user, dropped) = fit_prompt(budget, &names, &|list| {
+            prompt_combined("Iran strikes", "a summary", &["中东局势".into()], list)
+        });
+        assert!(dropped > 0, "the list must have been trimmed");
+        assert!(
+            estimate_tokens(&system) + estimate_tokens(&user) <= budget,
+            "prompt still over budget"
+        );
+        // Trimming must not damage the parts that carry the article.
+        assert!(user.contains("Title: Iran strikes"));
+        assert!(user.contains("Interest tags: 中东局势"));
+    }
+
+    #[test]
+    fn prompt_within_budget_is_left_alone() {
+        let names: Vec<String> = vec!["ai".into(), "middle-east".into()];
+        let (system, user, dropped) = fit_prompt(1200, &names, &|list| {
+            prompt_combined("Title here", "summary here", &[], list)
+        });
+        assert_eq!(dropped, 0);
+        assert!(user.contains("Existing AI tags: ai, middle-east"));
+        assert!(system.contains("@none"));
+    }
+
+    #[test]
+    fn long_title_is_capped_before_prompting() {
+        // A feed that puts a whole paragraph in the title must not blow the
+        // budget through the one field we do not otherwise bound.
+        let title = "word ".repeat(400);
+        let (system, user) = prompt_combined(&title, "s", &[], &[]);
+        assert!(
+            estimate_tokens(&system) + estimate_tokens(&user) < 1200,
+            "unbounded title leaked into the prompt"
+        );
     }
 
     #[test]

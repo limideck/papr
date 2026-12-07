@@ -50,7 +50,9 @@ export default function TagPicker({
   // article chips and are created by auto-tag.
   const tags = useQuery({
     queryKey: ["tags", "interest"],
-    queryFn: () => api.listTags("interest"),
+    // The interest vocabulary is curated and tiny; `all` keeps empty shelves
+    // visible so an admin can still attach one.
+    queryFn: () => api.listTags({ kind: "interest", scope: "all", limit: 500 }),
     enabled: isAdmin,
   });
   const attachedSet = new Set(attachedTags.map((tg) => tg.id));
@@ -223,7 +225,7 @@ export default function TagPicker({
               {t("tagPicker.interestVocab")}
             </div>
             <div className="tag-picker-list">
-              {(tags.data ?? []).map((tag) => {
+              {(tags.data?.items ?? []).map((tag) => {
                 const on = attachedSet.has(tag.id);
                 return (
                   <div
@@ -249,7 +251,7 @@ export default function TagPicker({
                   </div>
                 );
               })}
-              {(tags.data ?? []).length === 0 && (
+              {(tags.data?.items ?? []).length === 0 && (
                 <div className="tag-picker-empty">{t("tagPicker.empty")}</div>
               )}
             </div>

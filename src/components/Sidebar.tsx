@@ -115,7 +115,43 @@ export default function Sidebar({
   const feeds = useQuery({ queryKey: ["feeds"], queryFn: api.listFeeds });
   const folders = useQuery({ queryKey: ["folders"], queryFn: api.listFolders });
   const counts = useQuery({ queryKey: ["counts"], queryFn: api.smartCounts });
-  const tags = useQuery({ queryKey: ["tags"], queryFn: () => api.listTags() });
+  // ── tag vocabulary, paged ──
+  // The sidebar used to pull the whole vocabulary (37k rows, ~4 MB of JSON) on
+  // every mount, just to render a scrollable list. Now it takes the head of
+  // the list — the tags that actually carry articles — plus the tiny curated
+  // interest set, and anything else is reached through the search box, which
+  // is answered by the server.
+  const TAG_HOT_LIMIT = 200;
+  const [tagSearch, setTagSearch] = useState("");
+  const [tagSearchQuery, setTagSearchQuery] = useState("");
+  useEffect(() => {
+    // 250ms is enough to stop firing a query per keystroke, short enough that
+    // the list feels live.
+    const timer = window.setTimeout(() => setTagSearchQuery(tagSearch.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [tagSearch]);
+  const interestTagsQ = useQuery({
+    queryKey: ["tags", "interest"],
+    queryFn: () => api.listTags({ kind: "interest", scope: "all", limit: 500 }),
+  });
+  const aiTagsQ = useQuery({
+    queryKey: ["tags", "ai", tagSearchQuery],
+    queryFn: () =>
+      api.listTags({
+        kind: "ai",
+        scope: "hot",
+        q: tagSearchQuery || undefined,
+        limit: TAG_HOT_LIMIT,
+      }),
+  });
+  // A deep link (or a reload) can land on a tag outside the hot page. Ask for
+  // that one row by id so the header and the "active" row stay correct.
+  const activeTagId = query.kind === "tag" ? query.value : null;
+  const pinnedTagQ = useQuery({
+    queryKey: ["tags", "by-id", activeTagId],
+    queryFn: () => api.listTags({ ids: [activeTagId as number], limit: 1 }),
+    enabled: activeTagId != null,
+  });
   const entitiesQ = useQuery({
     queryKey: ["wordcloud-entities"],
     queryFn: api.getWordCloudEntities,
@@ -465,12 +501,25 @@ export default function Sidebar({
 
   const allFeeds = feeds.data ?? [];
   const allFolders = folders.data ?? [];
-  const allTags = tags.data ?? [];
   // Feeds section: interest vocabulary. Tags tab: AI-generated tags.
-  const interestTags = allTags.filter(
-    (tg) => (tg.kind ?? "interest") === "interest",
-  );
-  const aiTags = allTags.filter((tg) => tg.kind === "ai");
+  const interestTags = interestTagsQ.data?.items ?? [];
+  const aiTags = aiTagsQ.data?.items ?? [];
+  const aiTagsTotal = aiTagsQ.data?.total ?? 0;
+  const allTags = useMemo(() => {
+    // Dedupe by id: the pinned lookup can repeat a row already in the page.
+    const seen = new Set<number>();
+    const out: Tag[] = [];
+    for (const tag of [
+      ...interestTags,
+      ...aiTags,
+      ...(pinnedTagQ.data?.items ?? []),
+    ]) {
+      if (seen.has(tag.id)) continue;
+      seen.add(tag.id);
+      out.push(tag);
+    }
+    return out;
+  }, [interestTags, aiTags, pinnedTagQ.data]);
   // Feeds tab: all interest tags by current update/name sort.
   const topTags = sortInterestTags(interestTags);
   const isActive = (q: ArticleQuery) => sameQuery(q, query);
@@ -1154,6 +1203,17 @@ export default function Sidebar({
                 </button>
               </span>
             </div>
+            <label className="sidebar-search sb-tag-search">
+              <Icon name="search" size={13} />
+              <input
+                type="search"
+                value={tagSearch}
+                placeholder={t("sidebar.searchTags")}
+                aria-label={t("sidebar.searchTags")}
+                title={t("sidebar.searchTagsHint")}
+                onChange={(e) => setTagSearch(e.target.value)}
+              />
+            </label>
             {aiTreeRows.length === 0 ? (
               <div className="sb-tags-empty">
                 {aiTags.length === 0
@@ -1194,6 +1254,16 @@ export default function Sidebar({
                       })}
                     </div>
                   );
+                })}
+              </div>
+            )}
+            {aiTagsTotal > aiTags.length && (
+              // Say so rather than silently hiding the tail: the list is the
+              // head of the vocabulary, the search box reaches the rest.
+              <div className="sb-tags-window">
+                {t("sidebar.aiTagsWindow", {
+                  shown: aiTags.length,
+                  total: aiTagsTotal,
                 })}
               </div>
             )}

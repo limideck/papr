@@ -123,90 +123,221 @@ pub fn list_feeds_for_user(conn: &Connection, user_id: i64) -> AppResult<Vec<Fee
     Ok(rows)
 }
 
-/// Tags with per-user unread ("update") counts for the web multi-user path.
+/// Which slice of the vocabulary a tag listing asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagScope {
+    /// Tags that carry at least one article, hottest first, limited. This is
+    /// what the sidebar renders — the UI can show a few hundred rows, not 37k.
+    Hot,
+    /// The whole vocabulary in `position` order, for the management screen,
+    /// which pages and searches instead of pulling everything at once.
+    All,
+}
+
+impl TagScope {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "" | "hot" => Some(TagScope::Hot),
+            "all" => Some(TagScope::All),
+            _ => None,
+        }
+    }
+}
+
+pub const TAG_PAGE_DEFAULT_LIMIT: i64 = 200;
+pub const TAG_PAGE_MAX_LIMIT: i64 = 1000;
+
+/// One request for a page of the vocabulary.
+#[derive(Debug, Clone)]
+pub struct TagPageQuery<'a> {
+    pub kind: Option<&'a str>,
+    pub scope: TagScope,
+    /// Case-insensitive substring match on the tag name. Applied in SQL so the
+    /// 37k-row vocabulary never has to cross the wire to be filtered.
+    pub q: Option<&'a str>,
+    pub limit: i64,
+    pub offset: i64,
+    /// Exact ids. Overrides every other filter — used to re-hydrate the one tag
+    /// an open view is filtered by when it falls outside the loaded page.
+    pub ids: Option<&'a [i64]>,
+}
+
+/// A page of tags plus the size of the full result set, so the UI can show
+/// "200 / 3007" and page without guessing.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagPage {
+    pub items: Vec<Tag>,
+    pub total: i64,
+}
+
+/// Tags for the web multi-user path, page by page.
 ///
-/// The counts are aggregated **once** for the whole `article_tags` table and
-/// left-joined onto `tags`. The previous shape ran two correlated subqueries
-/// per tag row, i.e. 2 × 37k scans of a 600k-row join on the production
-/// vocabulary — 2.46s of pure CPU for a list the UI fetches on every load.
-/// Single-pass aggregation measures 0.83s on the same data, and it gets
-/// cheaper as the tag vocabulary is tidied.
-pub fn list_tags_for_user(
+/// Counts come from the v37 `tag_stats` / `tag_unread` counters (maintained by
+/// triggers) instead of aggregating `article_tags` on every request: the old
+/// shape cost 0.85s of CPU per load and shipped 4.2 MB of JSON, all to render
+/// a list that fits on one screen. Both scopes here are index reads.
+///
+/// `Hot` is ordered by `tag_stats.total` so it uses `idx_tag_stats_total`
+/// directly, and it appends any parent a returned child points at — the tree
+/// view would otherwise orphan children whose parent fell outside the limit.
+pub fn list_tags_page(
     conn: &Connection,
     user_id: i64,
-    kind: Option<&str>,
-) -> AppResult<Vec<Tag>> {
-    let kind = match kind {
+    query: &TagPageQuery<'_>,
+) -> AppResult<TagPage> {
+    if let Some(ids) = query.ids.filter(|ids| !ids.is_empty()) {
+        let placeholders = vec!["?"; ids.len()].join(",");
+        let sql = format!(
+            "SELECT t.id, t.name, t.color, t.position, t.kind,
+                    COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                    t.tag_type, t.parent_id
+               FROM tags t
+               LEFT JOIN tag_stats s ON s.tag_id = t.id
+               LEFT JOIN tag_unread u ON u.tag_id = t.id AND u.user_id = ?1
+              WHERE t.id IN ({placeholders})"
+        );
+        let mut binds: Vec<Value> = Vec::with_capacity(ids.len() + 1);
+        binds.push(Value::Integer(user_id));
+        binds.extend(ids.iter().copied().map(Value::Integer));
+        let mut stmt = conn.prepare(&sql)?;
+        let items = stmt
+            .query_map(params_from_iter(binds), row_to_tag)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let total = items.len() as i64;
+        return Ok(TagPage { items, total });
+    }
+
+    let kind = match query.kind {
         Some(k) => Some(crate::db::normalize_tag_kind(k)?),
         None => None,
     };
-    // `at.article_id` already has the FK to `articles`, so counting through
-    // `article_tags` alone is equivalent to the old join — one less table.
-    let sql = if kind.is_some() {
-        "SELECT t.id, t.name, t.color, t.position, t.kind,
-                COALESCE(c.total, 0), COALESCE(c.unread, 0),
-                t.tag_type, t.parent_id
-           FROM tags t
-           LEFT JOIN (
-                SELECT at.tag_id,
-                       COUNT(*) AS total,
-                       SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END) AS unread
-                  FROM article_tags at
-                  LEFT JOIN user_article_states uas
-                    ON uas.article_id = at.article_id AND uas.user_id = ?1
-                 GROUP BY at.tag_id
-           ) c ON c.tag_id = t.id
-          WHERE t.kind = ?2
-          ORDER BY t.position, t.name COLLATE NOCASE"
-    } else {
-        "SELECT t.id, t.name, t.color, t.position, t.kind,
-                COALESCE(c.total, 0), COALESCE(c.unread, 0),
-                t.tag_type, t.parent_id
-           FROM tags t
-           LEFT JOIN (
-                SELECT at.tag_id,
-                       COUNT(*) AS total,
-                       SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END) AS unread
-                  FROM article_tags at
-                  LEFT JOIN user_article_states uas
-                    ON uas.article_id = at.article_id AND uas.user_id = ?1
-                 GROUP BY at.tag_id
-           ) c ON c.tag_id = t.id
-          ORDER BY t.position, t.name COLLATE NOCASE"
+    let needle = query
+        .q
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let limit = query.limit.clamp(1, TAG_PAGE_MAX_LIMIT);
+    let offset = query.offset.max(0);
+
+    // Filter clauses are positional (`?`) and identical for the page and the
+    // count query, so the same bind vector works for both.
+    let mut filter = String::from("1=1");
+    let mut filter_binds: Vec<Value> = Vec::new();
+    if let Some(k) = &kind {
+        filter.push_str(" AND t.kind = ?");
+        filter_binds.push(Value::Text(k.to_string()));
+    }
+    if let Some(text) = &needle {
+        // LIKE is ASCII-case-insensitive in SQLite, which is all a name search
+        // needs; CJK has no case to fold in the first place.
+        filter.push_str(" AND t.name LIKE '%' || ? || '%'");
+        filter_binds.push(Value::Text(text.clone()));
+    }
+
+    // A search result set ordered by curated position would bury the exact tag
+    // the reader is looking for; any query ranks by usage instead.
+    let (from_page, from_count, order) = match query.scope {
+        TagScope::Hot => (
+            "FROM tag_stats s
+               JOIN tags t ON t.id = s.tag_id
+               LEFT JOIN tag_unread u ON u.tag_id = t.id AND u.user_id = ?1",
+            "FROM tag_stats s JOIN tags t ON t.id = s.tag_id",
+            "ORDER BY s.total DESC, t.name COLLATE NOCASE",
+        ),
+        TagScope::All => (
+            "FROM tags t
+               LEFT JOIN tag_stats s ON s.tag_id = t.id
+               LEFT JOIN tag_unread u ON u.tag_id = t.id AND u.user_id = ?1",
+            "FROM tags t",
+            "ORDER BY t.position, t.name COLLATE NOCASE",
+        ),
     };
-    let mut stmt = conn.prepare(sql)?;
-    let rows = if let Some(k) = kind {
-        stmt.query_map(params![user_id, k], |r| {
-            Ok(Tag {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                color: r.get(2)?,
-                position: r.get(3)?,
-                kind: r.get(4)?,
-                article_count: r.get(5)?,
-                unread_count: r.get(6)?,
-                tag_type: r.get(7)?,
-                parent_id: r.get(8)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?
+    if query.scope == TagScope::Hot {
+        filter.push_str(" AND s.total > 0");
+    }
+    let order = if needle.is_some() {
+        "ORDER BY COALESCE(s.total, 0) DESC, t.name COLLATE NOCASE"
     } else {
-        stmt.query_map(params![user_id], |r| {
-            Ok(Tag {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                color: r.get(2)?,
-                position: r.get(3)?,
-                kind: r.get(4)?,
-                article_count: r.get(5)?,
-                unread_count: r.get(6)?,
-                tag_type: r.get(7)?,
-                parent_id: r.get(8)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?
+        order
     };
-    Ok(rows)
+
+    let total: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) {from_count} WHERE {filter}"),
+        params_from_iter(filter_binds.iter()),
+        |r| r.get(0),
+    )?;
+
+    let sql = format!(
+        "SELECT t.id, t.name, t.color, t.position, t.kind,
+                COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                t.tag_type, t.parent_id
+           {from_page}
+          WHERE {filter}
+          {order}
+          LIMIT ? OFFSET ?"
+    );
+    let mut binds: Vec<Value> = Vec::with_capacity(filter_binds.len() + 3);
+    binds.push(Value::Integer(user_id));
+    binds.extend(filter_binds);
+    binds.push(Value::Integer(limit));
+    binds.push(Value::Integer(offset));
+
+    let mut stmt = conn.prepare(&sql)?;
+    let mut items = stmt
+        .query_map(params_from_iter(binds), row_to_tag)?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    // The tree view groups children under their parent, so a child in the page
+    // whose parent fell outside the limit needs that parent row shipped too.
+    if query.scope == TagScope::Hot && needle.is_none() {
+        let mut have: std::collections::HashSet<i64> = items.iter().map(|t| t.id).collect();
+        let missing: Vec<i64> = items
+            .iter()
+            .filter_map(|t| t.parent_id)
+            .filter(|pid| !have.contains(pid))
+            .collect();
+        if !missing.is_empty() {
+            let placeholders = vec!["?"; missing.len()].join(",");
+            let sql = format!(
+                "SELECT t.id, t.name, t.color, t.position, t.kind,
+                        COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                        t.tag_type, t.parent_id
+                   FROM tags t
+                   LEFT JOIN tag_stats s ON s.tag_id = t.id
+                   LEFT JOIN tag_unread u ON u.tag_id = t.id AND u.user_id = ?1
+                  WHERE t.id IN ({placeholders})"
+            );
+            let mut binds: Vec<Value> = Vec::with_capacity(missing.len() + 1);
+            binds.push(Value::Integer(user_id));
+            binds.extend(missing.into_iter().map(Value::Integer));
+            let mut stmt = conn.prepare(&sql)?;
+            let parents = stmt
+                .query_map(params_from_iter(binds), row_to_tag)?
+                .collect::<Result<Vec<_>, _>>()?;
+            for parent in parents {
+                if have.insert(parent.id) {
+                    items.push(parent);
+                }
+            }
+        }
+    }
+
+    Ok(TagPage { items, total })
+}
+
+fn row_to_tag(r: &rusqlite::Row<'_>) -> rusqlite::Result<Tag> {
+    Ok(Tag {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        color: r.get(2)?,
+        position: r.get(3)?,
+        kind: r.get(4)?,
+        article_count: r.get(5)?,
+        unread_count: r.get(6)?,
+        tag_type: r.get(7)?,
+        parent_id: r.get(8)?,
+    })
 }
 
 pub fn list_articles_for_user(

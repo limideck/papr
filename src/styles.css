@@ -3757,6 +3757,18 @@ button.tag-picker-chip-name:focus-visible {
   color: var(--muted);
   line-height: 1.45;
 }
+/* Tag search sits inside the Tags tab, under its section head, so it needs
+   tighter margins than the sidebar-wide article search. */
+.sb-tag-search {
+  margin: 2px 10px 8px;
+}
+/* Truncation note at the foot of the tag list ("top 200 of 3007"). */
+.sb-tags-window {
+  padding: 6px 10px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
 .sb-tags-card .sb-item {
   border-radius: 7px;
 }
@@ -4507,6 +4519,9 @@ button.tag-picker-chip-name:focus-visible {
 .tgm-act{background:none;border:0;cursor:pointer;opacity:.45;color:inherit}
 .tgm-row:hover .tgm-act{opacity:.9}
 .tgm-empty{color:#888;padding:30px;text-align:center}
+.tgm-more{display:block;width:calc(100% - 16px);margin:8px;padding:7px 10px;border:1px solid var(--hair,#e2ddd4);border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.tgm-more:hover:not(:disabled){background:var(--hover,rgba(0,0,0,.04))}
+.tgm-more:disabled{opacity:.6;cursor:default}
 .tgm-detail{flex:1;overflow:auto;padding:14px;background:rgba(0,0,0,.015)}
 .tgm-detail-empty{color:#999;padding:40px;text-align:center}
 .tgm-card h3{margin:0 0 10px}

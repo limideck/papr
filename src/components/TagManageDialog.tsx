@@ -1,8 +1,8 @@
 /* Tag management workbench — tree-first two-level taxonomy editing.
  * P1+P2 of docs/tag-management-design.md. Mounted by the sidebar.
  */
-import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   confirmReviewTag,
@@ -27,6 +27,9 @@ import type { ReviewQueueItem, SuppressedTagItem, Tag, TagKind } from "../types"
 type Filter = "all" | "parents" | "untyped";
 type ViewMode = "tree" | "review" | "suppressed";
 const QUEUE_PAGE = 50;
+// The management tree is paged: the AI vocabulary is tens of thousands of rows
+// and the dialog only ever renders a screenful. Search goes to the server.
+const MANAGE_PAGE = 200;
 const DOMAINS = [
   "Economy","Finance","National Security","Geopolitics","Technology","Society",
 ] as const;
@@ -41,7 +44,6 @@ export default function TagManageDialog({ open, onClose }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [kind, setKind] = useState<TagKind>("ai");
-  const [search, setSearch] = useState("");
   const [minUse, setMinUse] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [typeView, setTypeView] = useState<TypeView>("all");
@@ -55,9 +57,30 @@ export default function TagManageDialog({ open, onClose }: Props) {
   const [reviewPage, setReviewPage] = useState(0);
   const [suppPage, setSuppPage] = useState(0);
 
-  const tagsQ = useQuery({
-    queryKey: ["tags-manage", kind],
-    queryFn: () => listTags(kind),
+  // Server-side search, debounced: typing used to filter only what was already
+  // loaded, which silently hid every tag that did not make the first page.
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchQuery(searchInput.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const tagsQ = useInfiniteQuery({
+    queryKey: ["tags-manage", kind, searchQuery],
+    queryFn: ({ pageParam }) =>
+      listTags({
+        kind,
+        scope: "all",
+        q: searchQuery || undefined,
+        limit: MANAGE_PAGE,
+        offset: pageParam,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((n, p) => n + p.items.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
+    },
     enabled: open,
   });
   const newQ = useQuery({
@@ -111,11 +134,16 @@ export default function TagManageDialog({ open, onClose }: Props) {
     return m;
   }, [aliasAllQ.data]);
 
-  const tags = tagsQ.data ?? [];
+  // Pages are concatenated: the tree, the parent lookups and the "sum of child
+  // counts" all need one flat list, and 200-row pages keep it responsive.
+  const tags = useMemo(
+    () => tagsQ.data?.pages.flatMap((p) => p.items) ?? [],
+    [tagsQ.data],
+  );
+  const tagsTotal = tagsQ.data?.pages[0]?.total ?? 0;
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
   const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return tags.filter((t) => {
       if (t.articleCount < minUse) return false;
       if (typeView === "entity" && t.tagType !== "entity") return false;
@@ -124,10 +152,9 @@ export default function TagManageDialog({ open, onClose }: Props) {
       if (typeView === "aliased" && !aliasTagIds.has(t.id)) return false;
       if (filter === "parents" && !tags.some((c) => c.parentId === t.id)) return false;
       if (filter === "untyped" && t.tagType) return false;
-      if (q && !t.name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [tags, search, minUse, filter, typeView, aliasTagIds]);
+  }, [tags, minUse, filter, typeView, aliasTagIds]);
 
   const childMap = useMemo(() => {
     const m = new Map<number, Tag[]>();
@@ -401,8 +428,8 @@ export default function TagManageDialog({ open, onClose }: Props) {
               <input
                 className="tgm-search"
                 placeholder={t("tagManage.search")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
               />
               <select value={minUse} onChange={(e) => setMinUse(Number(e.target.value))}>
                 <option value={0}>{t("tagManage.allUse")}</option>
@@ -437,6 +464,23 @@ export default function TagManageDialog({ open, onClose }: Props) {
               {topLevel.map((t) => row(t, 0))}
               {topLevel.length === 0 && (
                 <div className="tgm-empty">{t("tagManage.empty")}</div>
+              )}
+              {tagsQ.hasNextPage && (
+                <button
+                  className="tgm-more"
+                  disabled={tagsQ.isFetchingNextPage}
+                  onClick={() => void tagsQ.fetchNextPage()}
+                >
+                  {tagsQ.isFetchingNextPage
+                    ? t("tagManage.loadingMore")
+                    : t("tagManage.loadMore", {
+                        loaded: tags.length,
+                        total: tagsTotal,
+                      })}
+                </button>
+              )}
+              {!tagsQ.hasNextPage && tagsTotal > tags.length && (
+                <div className="tgm-hint">{t("tagManage.filteredNote")}</div>
               )}
             </div>
             <aside className="tgm-detail">

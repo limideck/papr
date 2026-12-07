@@ -557,8 +557,41 @@ export const refreshTray = () => Promise.resolve();
 export const takePendingDeepLink = () => Promise.resolve<string | null>(null);
 
 // ── tags ──
-export const listTags = (kind?: TagKind) =>
-  apiJson<Tag[]>(`${API}/tags${kind ? qs({ kind }) : ""}`);
+/**
+ * One page of the tag vocabulary, plus the size of the full result set.
+ *
+ * The endpoint used to return every tag (37k rows, ~4 MB) on every page load.
+ * `hot` is the sidebar's view — tags that actually carry articles, hottest
+ * first; `all` is for management screens, which page and search instead.
+ */
+export interface TagPage {
+  items: Tag[];
+  total: number;
+}
+
+export interface TagListOptions {
+  kind?: TagKind;
+  /** `hot` (default): tags with articles, hottest first. `all`: everything. */
+  scope?: "hot" | "all";
+  /** Case-insensitive substring match on the tag name. */
+  q?: string;
+  limit?: number;
+  offset?: number;
+  /** Exact ids — re-hydrates one tag the loaded page no longer carries. */
+  ids?: number[];
+}
+
+export const listTags = (opts: TagListOptions = {}) =>
+  apiJson<TagPage>(
+    `${API}/tags${qs({
+      kind: opts.kind,
+      scope: opts.scope,
+      q: opts.q,
+      limit: opts.limit,
+      offset: opts.offset,
+      ids: opts.ids?.length ? opts.ids.join(",") : undefined,
+    })}`,
+  );
 export const createTag = (name: string, kind: TagKind = "interest") =>
   apiJson<number | { id: number }>(`${API}/tags`, {
     method: "POST",

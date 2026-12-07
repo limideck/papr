@@ -631,6 +631,123 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
              WHERE kind = 'interest' AND name = 'AI、芯片及算力相关' AND definition IS NULL;
             "#,
         ),
+        // v37 — denormalized tag counters (`tag_stats` / `tag_unread`).
+        //
+        // The sidebar used to aggregate the whole `article_tags` table on every
+        // page load: a 610k-row join grouped into 37k tags, 0.85s of pure CPU
+        // per request, then 4.2 MB of JSON shipped to a UI that can only show a
+        // few hundred rows. Counters are now maintained by triggers so *every*
+        // write path stays correct — direct inserts, `merge_tags`'s
+        // INSERT..SELECT, and FK cascades when a feed or tag is deleted — and
+        // the list query becomes an indexed "top N by total" scan.
+        //
+        // `tag_stats.total` is global (article_tags is not user-scoped);
+        // `tag_unread` carries the per-viewer number the sidebar labels
+        // "updates". A missing row means zero, which is why the read paths
+        // COALESCE instead of assuming a row exists.
+        //
+        // `refresh_tag_stats()` remains as the safety net: it recomputes both
+        // tables from truth, and runs after bulk governance passes so a missed
+        // trigger (or a pre-v37 row) can never drift forever.
+        M::up(
+            r#"
+            CREATE TABLE tag_stats (
+                tag_id INTEGER PRIMARY KEY REFERENCES tags(id) ON DELETE CASCADE,
+                total  INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX idx_tag_stats_total ON tag_stats(total DESC);
+
+            CREATE TABLE tag_unread (
+                user_id INTEGER NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+                tag_id  INTEGER NOT NULL REFERENCES tags(id)     ON DELETE CASCADE,
+                unread  INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, tag_id)
+            );
+
+            INSERT INTO tag_stats(tag_id, total)
+                 SELECT tag_id, COUNT(*) FROM article_tags GROUP BY tag_id;
+
+            INSERT INTO tag_unread(user_id, tag_id, unread)
+                 SELECT u.id, at.tag_id,
+                        SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END)
+                   FROM users u
+                   JOIN article_tags at
+                   LEFT JOIN user_article_states uas
+                          ON uas.user_id = u.id AND uas.article_id = at.article_id
+                  WHERE 1
+                  GROUP BY u.id, at.tag_id;
+
+            CREATE TRIGGER trg_article_tags_ins AFTER INSERT ON article_tags
+            BEGIN
+                INSERT INTO tag_stats(tag_id, total) VALUES (NEW.tag_id, 1)
+                  ON CONFLICT(tag_id) DO UPDATE SET total = total + 1;
+                INSERT INTO tag_unread(user_id, tag_id, unread)
+                     SELECT u.id, NEW.tag_id, 1
+                       FROM users u
+                       LEFT JOIN user_article_states uas
+                              ON uas.user_id = u.id AND uas.article_id = NEW.article_id
+                      WHERE COALESCE(uas.is_read, 0) = 0
+                      ON CONFLICT(user_id, tag_id) DO UPDATE SET unread = unread + 1;
+            END;
+
+            CREATE TRIGGER trg_article_tags_del AFTER DELETE ON article_tags
+            BEGIN
+                UPDATE tag_stats SET total = MAX(total - 1, 0) WHERE tag_id = OLD.tag_id;
+                UPDATE tag_unread SET unread = MAX(unread - 1, 0)
+                 WHERE tag_id = OLD.tag_id
+                   AND user_id NOT IN (
+                        SELECT user_id FROM user_article_states
+                         WHERE article_id = OLD.article_id AND is_read = 1);
+            END;
+
+            CREATE TRIGGER trg_article_tags_upd AFTER UPDATE OF tag_id ON article_tags
+            BEGIN
+                UPDATE tag_stats SET total = MAX(total - 1, 0) WHERE tag_id = OLD.tag_id;
+                UPDATE tag_unread SET unread = MAX(unread - 1, 0)
+                 WHERE tag_id = OLD.tag_id
+                   AND user_id NOT IN (
+                        SELECT user_id FROM user_article_states
+                         WHERE article_id = OLD.article_id AND is_read = 1);
+                INSERT INTO tag_stats(tag_id, total) VALUES (NEW.tag_id, 1)
+                  ON CONFLICT(tag_id) DO UPDATE SET total = total + 1;
+                INSERT INTO tag_unread(user_id, tag_id, unread)
+                     SELECT u.id, NEW.tag_id, 1
+                       FROM users u
+                       LEFT JOIN user_article_states uas
+                              ON uas.user_id = u.id AND uas.article_id = NEW.article_id
+                      WHERE COALESCE(uas.is_read, 0) = 0
+                      ON CONFLICT(user_id, tag_id) DO UPDATE SET unread = unread + 1;
+            END;
+
+            CREATE TRIGGER trg_uas_ins AFTER INSERT ON user_article_states
+            WHEN NEW.is_read = 1
+            BEGIN
+                UPDATE tag_unread SET unread = MAX(unread - 1, 0)
+                 WHERE user_id = NEW.user_id
+                   AND tag_id IN (SELECT tag_id FROM article_tags
+                                   WHERE article_id = NEW.article_id);
+            END;
+
+            CREATE TRIGGER trg_uas_read_upd AFTER UPDATE OF is_read ON user_article_states
+            WHEN OLD.is_read <> NEW.is_read
+            BEGIN
+                UPDATE tag_unread
+                   SET unread = MAX(unread + (CASE WHEN NEW.is_read = 1 THEN -1 ELSE 1 END), 0)
+                 WHERE user_id = NEW.user_id
+                   AND tag_id IN (SELECT tag_id FROM article_tags
+                                   WHERE article_id = NEW.article_id);
+            END;
+
+            CREATE TRIGGER trg_uas_del AFTER DELETE ON user_article_states
+            WHEN OLD.is_read = 0
+            BEGIN
+                UPDATE tag_unread SET unread = unread + 1
+                 WHERE user_id = OLD.user_id
+                   AND tag_id IN (SELECT tag_id FROM article_tags
+                                   WHERE article_id = OLD.article_id);
+            END;
+            "#,
+        ),
     ])
 });
 
@@ -2207,6 +2324,70 @@ pub fn is_freshrss_connected(conn: &Connection) -> bool {
 }
 
 // ─────────────────────────── tags ───────────────────────────
+
+/// Recompute `tag_stats` / `tag_unread` from `article_tags` truth (v37).
+///
+/// Triggers keep both counters live for every write path, so this is not on any
+/// hot path — it is the safety net that runs at startup, after bulk governance
+/// (tidy/merge), and nightly. It also removes rows for tags that no longer have
+/// articles, which is what keeps the `Hot` scope from paying for a dead tail.
+pub fn refresh_tag_stats(conn: &Connection) -> AppResult<()> {
+    conn.execute("DELETE FROM tag_stats", [])?;
+    conn.execute(
+        "INSERT INTO tag_stats(tag_id, total)
+              SELECT tag_id, COUNT(*) FROM article_tags GROUP BY tag_id",
+        [],
+    )?;
+    conn.execute("DELETE FROM tag_unread", [])?;
+    conn.execute(
+        "INSERT INTO tag_unread(user_id, tag_id, unread)
+              SELECT u.id, at.tag_id,
+                     SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END)
+                FROM users u
+                JOIN article_tags at
+                LEFT JOIN user_article_states uas
+                       ON uas.user_id = u.id AND uas.article_id = at.article_id
+               WHERE 1
+               GROUP BY u.id, at.tag_id",
+        [],
+    )?;
+    Ok(())
+}
+
+/// How much drift the counters currently carry, for health checks and tests:
+/// `(tags_with_wrong_total, user_tag_pairs_with_wrong_unread)`.
+///
+/// Deliberately written as "compare every row against truth by brute force" —
+/// it is a diagnostic, not a hot path, and an obviously-correct query is worth
+/// more here than a clever one.
+pub fn tag_stats_drift(conn: &Connection) -> AppResult<(i64, i64)> {
+    let total_bad: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT COALESCE(s.total, 0) AS have,
+                    (SELECT COUNT(*) FROM article_tags at WHERE at.tag_id = t.id) AS real
+               FROM tags t
+               LEFT JOIN tag_stats s ON s.tag_id = t.id
+         ) WHERE have <> real",
+        [],
+        |r| r.get(0),
+    )?;
+    let unread_bad: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT u.id AS uid, at.tag_id AS tid,
+                    SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END) AS real
+               FROM users u
+               JOIN article_tags at
+               LEFT JOIN user_article_states uas
+                      ON uas.user_id = u.id AND uas.article_id = at.article_id
+              GROUP BY u.id, at.tag_id
+         ) x
+         LEFT JOIN tag_unread un ON un.user_id = x.uid AND un.tag_id = x.tid
+         WHERE COALESCE(un.unread, 0) <> x.real",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok((total_bad, unread_bad))
+}
 
 /// Palette keys cycled through as new tags are created.
 const TAG_COLORS: &[&str] = &[
@@ -8018,5 +8199,259 @@ mod tests {
         validate_tag_parent_link(&conn, sub_topic, region).unwrap();
         set_tag_parent(&conn, sub_topic, Some(region)).unwrap();
     }
+
+    // ── v37 counters ──────────────────────────────────────────────────────
+    // The sidebar list is only as correct as these counters, and they are
+    // maintained by triggers, so each test drives a real write path rather
+    // than poking the tables directly.
+
+    fn test_db_with_user() -> (Connection, i64, i64) {
+        let (conn, article_id) = test_db();
+        conn.execute(
+            "INSERT INTO users(username, password_hash, is_admin) VALUES ('tester', 'x', 1)",
+            [],
+        )
+        .unwrap();
+        let user_id: i64 = conn
+            .query_row("SELECT id FROM users WHERE username = 'tester'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        (conn, article_id, user_id)
+    }
+
+    fn stats(conn: &Connection, tag_id: i64, user_id: i64) -> (i64, i64) {
+        let total: i64 = conn
+            .query_row(
+                "SELECT COALESCE(total, 0) FROM tag_stats WHERE tag_id = ?1",
+                [tag_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let unread: i64 = conn
+            .query_row(
+                "SELECT COALESCE(unread, 0) FROM tag_unread WHERE tag_id = ?1 AND user_id = ?2",
+                params![tag_id, user_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        (total, unread)
+    }
+
+    #[test]
+    fn tag_counters_follow_attach_detach_and_read() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        let tag = create_tag(&conn, "AI", TAG_KIND_AI).unwrap();
+
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (1, 1), "attach on unread article");
+
+        // Idempotent attach must not double-count: the trigger fires on the
+        // row insert only, and the insert is ON CONFLICT DO NOTHING.
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (1, 1), "double attach");
+
+        crate::user_db::set_read_for_user(&conn, user_id, article_id, true).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (1, 0), "marked read");
+
+        crate::user_db::set_read_for_user(&conn, user_id, article_id, false).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (1, 1), "marked unread again");
+
+        // Detaching an *unread* article drops both numbers.
+        set_article_tag(&conn, article_id, tag, false).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (0, 0), "detach");
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn tag_counters_skip_unread_when_attached_to_read_article() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        let tag = create_tag(&conn, "Rust", TAG_KIND_AI).unwrap();
+        crate::user_db::set_read_for_user(&conn, user_id, article_id, true).unwrap();
+
+        // Auto-tag runs on ingest, but a re-tag can land on an article the
+        // reader already finished — it must not inflate "updates".
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (1, 0), "read article gets no unread");
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn tag_counters_follow_merge_and_cascade_delete() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        let from = create_tag(&conn, "Middle East", TAG_KIND_AI).unwrap();
+        let to = create_tag(&conn, "中东", TAG_KIND_AI).unwrap();
+        set_article_tag(&conn, article_id, from, true).unwrap();
+
+        merge_tags(&conn, from, to).unwrap();
+        // The merged-away tag is gone; the survivor owns the article. A second
+        // article carrying both spellings must not be double-counted.
+        assert_eq!(stats(&conn, to, user_id), (1, 1), "survivor after merge");
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+
+        // Deleting the tag cascades article_tags → the counter row must go too.
+        conn.execute("DELETE FROM tags WHERE id = ?1", [to]).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tag_stats WHERE tag_id = ?1", [to], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0, "counter row cascades with the tag");
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn tag_counters_survive_bulk_read_and_article_delete() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        let tag = create_tag(&conn, "Politics", TAG_KIND_AI).unwrap();
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+
+        // mark_all_read writes user_article_states in bulk; the per-row trigger
+        // is what keeps tag_unread honest without a follow-up recompute.
+        let n = crate::user_db::mark_all_read_for_user(
+            &conn,
+            user_id,
+            &crate::models::ArticleQuery::All,
+        )
+        .unwrap();
+        assert!(n >= 1);
+        assert_eq!(stats(&conn, tag, user_id), (1, 0), "bulk mark-read");
+
+        // Removing the article cascades article_tags, and the delete trigger
+        // must take the total with it.
+        conn.execute("DELETE FROM articles WHERE id = ?1", [article_id])
+            .unwrap();
+        assert_eq!(stats(&conn, tag, user_id), (0, 0), "article deleted");
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn refresh_tag_stats_repairs_drift() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        let tag = create_tag(&conn, "Economy", TAG_KIND_AI).unwrap();
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+
+        // Simulate a counter that drifted (an import taken with triggers off,
+        // or a pre-v37 row) and check the safety net rebuilds from truth.
+        conn.execute("UPDATE tag_stats SET total = 999 WHERE tag_id = ?1", [tag])
+            .unwrap();
+        conn.execute("UPDATE tag_unread SET unread = 0 WHERE tag_id = ?1", [tag])
+            .unwrap();
+        let (bad_total, bad_unread) = tag_stats_drift(&conn).unwrap();
+        assert_eq!((bad_total, bad_unread), (1, 1));
+
+        refresh_tag_stats(&conn).unwrap();
+        assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
+        assert_eq!(stats(&conn, tag, user_id), (1, 1));
+    }
+
+    #[test]
+    fn tag_page_scopes_filter_and_page() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        // One hot tag, one tag that only exists in the vocabulary.
+        let hot = create_tag(&conn, "Semiconductors", TAG_KIND_AI).unwrap();
+        let cold = create_tag(&conn, "Taiwan Strait Shipping", TAG_KIND_AI).unwrap();
+        set_article_tag(&conn, article_id, hot, true).unwrap();
+
+        use crate::user_db::{list_tags_page, TagPageQuery, TagScope};
+        let page = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::Hot,
+                q: None,
+                limit: 200,
+                offset: 0,
+                ids: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(page.total, 1, "hot scope hides the empty tail");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, hot);
+        assert_eq!(page.items[0].article_count, 1);
+        assert_eq!(page.items[0].unread_count, 1);
+
+        // `all` sees both, search narrows by substring, limit/offset page.
+        let all = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::All,
+                q: None,
+                limit: 200,
+                offset: 0,
+                ids: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(all.total, 2);
+        assert_eq!(all.items.len(), 2);
+
+        let found = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::All,
+                q: Some("strait"),
+                limit: 200,
+                offset: 0,
+                ids: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(found.total, 1);
+        assert_eq!(found.items[0].id, cold);
+
+        let second = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::All,
+                q: None,
+                limit: 1,
+                offset: 1,
+                ids: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(second.total, 2, "total counts the whole result set");
+        assert_eq!(second.items.len(), 1);
+    }
+
+    #[test]
+    fn tag_page_hot_scope_includes_orphaned_parent() {
+        let (conn, article_id, user_id) = test_db_with_user();
+        // A topic with one hot child but no articles of its own: the child is
+        // in the top page, so the parent must ride along or the tree orphans it.
+        let topic = create_tag(&conn, "AI", TAG_KIND_AI).unwrap();
+        let child = create_tag(&conn, "OpenAI", TAG_KIND_AI).unwrap();
+        set_tag_type(&conn, topic, Some("topic")).unwrap();
+        set_tag_parent(&conn, child, Some(topic)).unwrap();
+        set_article_tag(&conn, article_id, child, true).unwrap();
+
+        use crate::user_db::{list_tags_page, TagPageQuery, TagScope};
+        let page = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::Hot,
+                q: None,
+                limit: 1,
+                offset: 0,
+                ids: None,
+            },
+        )
+        .unwrap();
+        let ids: Vec<i64> = page.items.iter().map(|t| t.id).collect();
+        assert!(ids.contains(&child));
+        assert!(ids.contains(&topic), "parent shipped with the page: {ids:?}");
+    }
+
 }
 

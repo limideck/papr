@@ -1541,6 +1541,11 @@ async fn cmd_tag_tidy(conn: &Connection, args: TidyArgs) -> Result<String, AxiEr
 
     if args.apply {
         let report = tag_taxonomy::apply_plan(conn, &plan).map_err(db_err)?;
+        // A merge moves hundreds of thousands of article_tags rows; the v37
+        // triggers keep the counters exact, and this rebuild is the belt to
+        // their braces (it also drops rows for tags that lost their last
+        // article, which is exactly what a tidy pass produces).
+        db::refresh_tag_stats(conn).map_err(db_err)?;
         d.set(
             "applied",
             json!({
@@ -1594,6 +1599,7 @@ fn cmd_tag_apply(conn: &Connection, args: ApplyArgs) -> Result<String, AxiError>
         .map_err(|e| AxiError::runtime(format!("invalid tidy plan: {e}")))?;
 
     let report = tag_taxonomy::apply_plan(conn, &plan).map_err(db_err)?;
+    db::refresh_tag_stats(conn).map_err(db_err)?;
     let mut d = Doc::new();
     d.set(
         "applied",
