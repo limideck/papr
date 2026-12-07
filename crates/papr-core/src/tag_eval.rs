@@ -164,6 +164,86 @@ pub fn evaluate(items: &[GoldItem], k: usize) -> EvalReport {
     report
 }
 
+/// Coverage of the vocabulary over the *real* corpus, as opposed to accuracy
+/// over labels: how many topics a typical article matches, how often nothing
+/// matches at all, and which topics carry the traffic. This is the answer to
+/// "are 411 topics enough", which labels cannot tell us.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageReport {
+    pub articles: usize,
+    /// Mean number of topics matched per article (before padding).
+    pub mean_hits: f64,
+    /// Share of articles the vocabulary recognises at all.
+    pub recognised: f64,
+    /// Share of articles with a single hit — usually a weak signal.
+    pub single_hit: f64,
+    /// Share of articles that matched nothing: the vocabulary gap.
+    pub blind: f64,
+    pub mean_entities: f64,
+    /// Busiest topics, most frequent first.
+    pub top_topics: Vec<(String, usize)>,
+    /// A few blind headlines, so the gap is inspectable rather than a number.
+    pub blind_samples: Vec<String>,
+}
+
+/// Sample `n` random articles and report how the vocabulary lands on them.
+pub fn coverage(conn: &rusqlite::Connection, n: usize) -> crate::error::AppResult<CoverageReport> {
+    let mut stmt = conn.prepare(
+        "SELECT title, COALESCE(summary, '') FROM articles
+          WHERE title IS NOT NULL AND title != ''
+          ORDER BY RANDOM() LIMIT ?1",
+    )?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([n as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    let mut report = CoverageReport {
+        articles: rows.len(),
+        ..Default::default()
+    };
+    let mut counts: std::collections::HashMap<&'static str, usize> =
+        std::collections::HashMap::new();
+    let mut hits_total = 0usize;
+    let mut ent_total = 0usize;
+    let mut recognised = 0usize;
+    let mut single = 0usize;
+
+    for (title, summary) in &rows {
+        let text = format!("{title}\n{summary}");
+        let hits = topic_set::hit_topics(&text);
+        hits_total += hits.len();
+        if !hits.is_empty() {
+            recognised += 1;
+        }
+        if hits.len() == 1 {
+            single += 1;
+        }
+        if hits.is_empty() && report.blind_samples.len() < 15 {
+            report.blind_samples.push(title.clone());
+        }
+        for t in hits {
+            *counts.entry(t.name).or_default() += 1;
+        }
+        ent_total += entity_dict::match_entities(&text).len();
+    }
+
+    report.mean_hits = ratio(hits_total, report.articles);
+    report.recognised = ratio(recognised, report.articles);
+    report.single_hit = ratio(single, report.articles);
+    report.blind = 1.0 - report.recognised;
+    report.mean_entities = ratio(ent_total, report.articles);
+    let mut top: Vec<(String, usize)> = counts
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    top.truncate(15);
+    report.top_topics = top;
+    Ok(report)
+}
+
 fn ratio(num: usize, den: usize) -> f64 {
     if den == 0 {
         0.0
@@ -215,6 +295,32 @@ mod tests {
             CLOSED_CANDIDATE_LIMIT,
             report.topic_recall_at_k
         );
+    }
+
+    /// `cargo test -p papr-core print_eval_report -- --ignored --nocapture`
+    /// prints the full report. Ignored by default: it asserts nothing, it is a
+    /// console for tuning, and its numbers go into the design doc.
+    #[test]
+    #[ignore]
+    fn print_eval_report() {
+        let r = evaluate(&gold(), CLOSED_CANDIDATE_LIMIT);
+        eprintln!(
+            "items={} item_hit={:.3} recall@{}={:.3} complete={:.3} P={:.3} R={:.3} F1={:.3}",
+            r.items,
+            r.item_hit_rate,
+            CLOSED_CANDIDATE_LIMIT,
+            r.topic_recall_at_k,
+            r.topic_items_complete,
+            r.entity_precision,
+            r.entity_recall,
+            r.entity_f1
+        );
+        for w in &r.worst {
+            eprintln!("  miss: {w}");
+        }
+        for e in &r.worst_entities {
+            eprintln!("  entity gap: {e}");
+        }
     }
 
     /// Entity matching is deterministic: precision must stay near-perfect (a

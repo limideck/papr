@@ -229,9 +229,16 @@ pub fn sync_closed_set(conn: &rusqlite::Connection) -> AppResult<SyncReport> {
             .ok();
         let id = match existing {
             Some(id) => {
+                // Status is only reset on *first* adoption. A row that is
+                // already `closed` carries an operator decision (`retired`) or
+                // a trial flag, and re-activating it on every boot would make
+                // "retire" mean nothing.
                 tx.execute(
                     "UPDATE tags
-                        SET namespace = 'closed', tag_type = 'topic', domain = ?2, status = 'active'
+                        SET namespace = 'closed',
+                            tag_type = 'topic',
+                            domain = ?2,
+                            status = CASE WHEN namespace = 'closed' THEN status ELSE 'active' END
                       WHERE id = ?1",
                     rusqlite::params![id, topic.domain],
                 )?;
@@ -277,8 +284,15 @@ pub fn sync_closed_set(conn: &rusqlite::Connection) -> AppResult<SyncReport> {
     // contains is stale: retire it rather than leaving a topic that the prompt
     // can no longer produce.
     let live_names: Vec<&str> = set.topics.iter().map(|t| t.name).collect();
+    //
+    // Scoped to `kind='ai'` on purpose: interest shelves are admin-curated and
+    // also live in the closed namespace, but the vocabulary has no opinion
+    // about them — retiring one there would silently empty a shelf.
     let stale: Vec<i64> = {
-        let mut stmt = tx.prepare("SELECT id, name FROM tags WHERE namespace = 'closed'")?;
+        let mut stmt = tx.prepare(
+            "SELECT id, name FROM tags
+              WHERE namespace = 'closed' AND kind = 'ai' AND status != 'retired'",
+        )?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
         let mut out = Vec::new();
         for row in rows {
@@ -294,10 +308,9 @@ pub fn sync_closed_set(conn: &rusqlite::Connection) -> AppResult<SyncReport> {
         report.retired += 1;
     }
 
-    // Close the lifecycle loop on the other side too: a tag the vocabulary
-    // lists but that an operator retired stays retired (the UPDATE above only
-    // touches rows the vocabulary considers current, and a row is never
-    // re-activated blindly). Nothing to do here — documented for readers.
+    // The other half of the lifecycle loop is handled in the UPDATE above: a
+    // closed tag an operator retired stays retired, because the status reset is
+    // gated on first adoption.
     tx.commit()?;
     Ok(report)
 }
@@ -373,7 +386,7 @@ pub fn candidates_for(text: &str, limit: usize) -> Vec<&'static Topic> {
             None => domain_score.push((dom, *score + 1)),
         }
     }
-    domain_score.sort_by(|a, b| b.1.cmp(&a.1));
+    domain_score.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
 
     for (dom, _) in &domain_score {
         if out.len() >= limit {
@@ -426,6 +439,32 @@ fn word_match(word: &str, surface_word: &str) -> bool {
     word == surface_word
         || (word.chars().count() >= 4 && surface_word.starts_with(word))
         || (surface_word.chars().count() >= 4 && word.starts_with(surface_word))
+}
+
+/// Topics the text lexically matches, in vocabulary order.
+///
+/// This is the honest signal behind `candidates_for`'s padded tail: how much of
+/// the vocabulary actually fires on a given piece of text.
+pub fn hit_topics(text: &str) -> Vec<&'static Topic> {
+    let lowered = text.to_lowercase();
+    let words: Vec<&str> = lowered
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3)
+        .collect();
+    topics()
+        .iter()
+        .filter(|t| {
+            std::iter::once(t.name)
+                .chain(t.aliases.iter().copied())
+                .any(|surface| surface_hit(surface, &lowered, &words))
+        })
+        .collect()
+}
+
+/// How many topics the text actually matches, ignoring the padded tail that
+/// `candidates_for` adds so the model always has a choice.
+pub fn lexical_hit_count(text: &str) -> usize {
+    hit_topics(text).len()
 }
 
 /// Render a candidate list grouped by domain, tokens only.

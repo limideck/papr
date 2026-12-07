@@ -113,6 +113,7 @@ pub fn run_once(conn: &Connection, cfg: GovConfig, apply: bool) -> AppResult<Gov
         }
         for (id, name) in &stale {
             db::reject_tag_candidate(conn, *id)?;
+            db::log_tag_gov(conn, "reject", &format!("{name}: no proposal for {} days", cfg.stale_days))?;
             report.rejected.push(name.clone());
         }
         report.retired = db::retire_empty_free_tags(conn, cfg.retire_days)?;
@@ -190,6 +191,7 @@ mod tests {
         assert!(db::list_tag_candidates(&c, 10).unwrap().is_empty());
         let log = db::recent_tag_gov_log(&c, 10).unwrap();
         assert!(log.iter().any(|(a, d, _)| a == "promote" && d.contains("quantum-networking")));
+        assert!(log.iter().any(|(a, d, _)| a == "reject" && d.contains("one-off-event")));
     }
 
     #[test]

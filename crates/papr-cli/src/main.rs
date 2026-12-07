@@ -390,6 +390,10 @@ struct EvalArgs {
     /// Candidates to retrieve per article.
     #[arg(long, default_value_t = papr_core::auto_tag::CLOSED_CANDIDATE_LIMIT)]
     k: usize,
+    /// Instead of scoring labels, sample this many articles from the database
+    /// and report how often the vocabulary recognises the real corpus.
+    #[arg(long)]
+    corpus: Option<usize>,
 }
 
 #[derive(clap::Args)]
@@ -1549,7 +1553,7 @@ async fn cmd_tag(path: &Path, cmd: TagCmd) -> Result<String, AxiError> {
         TagCmd::Promote { id } => cmd_tag_promote(&conn, id),
         TagCmd::Reject { id } => cmd_tag_reject(&conn, id),
         TagCmd::Govern(args) => cmd_tag_govern(&conn, args),
-        TagCmd::Eval(args) => cmd_tag_eval(args),
+        TagCmd::Eval(args) => cmd_tag_eval(&conn, args),
     }
 }
 
@@ -1825,7 +1829,29 @@ fn cmd_tag_govern(conn: &Connection, args: GovernArgs) -> Result<String, AxiErro
     Ok(d.into_toon())
 }
 
-fn cmd_tag_eval(args: EvalArgs) -> Result<String, AxiError> {
+fn cmd_tag_eval(conn: &Connection, args: EvalArgs) -> Result<String, AxiError> {
+    if let Some(n) = args.corpus {
+        let c = tag_eval::coverage(conn, n).map_err(db_err)?;
+        let mut d = Doc::new();
+        d.set(
+            "coverage",
+            json!({
+                "articles": c.articles,
+                "recognised": round3(c.recognised),
+                "blind": round3(c.blind),
+                "singleHit": round3(c.single_hit),
+                "meanHits": round3(c.mean_hits),
+                "meanEntities": round3(c.mean_entities),
+                "topTopics": c.top_topics.iter().map(|(t, n)| json!({"topic": t, "articles": n})).collect::<Vec<_>>(),
+                "blindSamples": c.blind_samples,
+            }),
+        );
+        d.help(vec![
+            "blind: share of articles no topic matches — the vocabulary gap, in headlines".into(),
+            "meanHits above ~6 means the aliases are too loose; zero-heavy means too tight".into(),
+        ]);
+        return Ok(d.into_toon());
+    }
     let jsonl = match &args.file {
         Some(p) => std::fs::read_to_string(p).map_err(|e| {
             AxiError::usage(

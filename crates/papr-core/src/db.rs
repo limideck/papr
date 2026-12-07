@@ -5333,10 +5333,18 @@ pub fn list_tag_candidates(conn: &Connection, limit: i64) -> AppResult<Vec<TagCa
 /// Reject a candidate for good: it will not be proposed again by the governance
 /// pass (the writer keeps counting, so a genuine surge is still visible).
 pub fn reject_tag_candidate(conn: &Connection, id: i64) -> AppResult<()> {
+    let name: Option<String> = conn
+        .query_row("SELECT name FROM tag_candidates WHERE id = ?1", [id], |r| r.get(0))
+        .ok();
     conn.execute(
         "UPDATE tag_candidates SET rejected_at = datetime('now') WHERE id = ?1",
         [id],
     )?;
+    if let Some(name) = name {
+        // Manual rejections land in the audit log too: "why did this name never
+        // become a tag" should not require reading the candidate row.
+        log_tag_gov(conn, "reject", &format!("{name}: rejected manually"))?;
+    }
     Ok(())
 }
 

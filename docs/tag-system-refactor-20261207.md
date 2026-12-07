@@ -352,6 +352,57 @@ P1 是真正的机制改造，**必须先在本地用线上数据副本验证**�
 
 ---
 
+## 8.1 P1 实施记录（2026-12-07，本地分支 `feat/tag-closed-vocab`，未上线）
+
+### 做了什么
+
+P0 解决了"读不动"，P1 解决"越写越乱"：不再让模型自由造词，改成闭集词表 + 候选检索 + 提案池。
+
+| 组件 | 文件 | 要点 |
+|---|---|---|
+| v38 迁移 | `crates/papr-core/src/db.rs` | `tags.status`(active/trial/retired)、`tags.namespace`(closed/entity/free)、`tag_candidates` 提案池、`tag_gov_log` 审计表 |
+| 闭集词表 | `data/topic-set.json` | 14 domain / 411 topic / 927 个 surface（含中英别名），单测保证任意两个 topic 不抢同一个拼写 |
+| 词表投影 | `src/topic_set.rs` | `sync_closed_set` 启动时把词表 upsert 进 `tags`（幂等，第二次 0.6s），词表里删掉的 topic 置 retired |
+| 候选检索 | `src/topic_set.rs::candidates_for` | 词法打分（多词 surface 允许成分词非相邻出现）→ 按 domain 聚分补齐到 90 个 |
+| 实体词典 | `data/entities.txt` + `src/entity_dict.rs` | Aho-Corasick，含形容词别名（Russian→Russia）；每条最多 5 个实体，与 topic 共享 AI 标签预算 |
+| 闭集写路径 | `src/auto_tag.rs` | `ai_tag_mode=closed` 时走候选内选 2–5 个 + `?token` 提议落提案池；超预算按 4/5 递减候选数 |
+| 治理 | `src/tag_gov.rs` | 提案满 3 次晋升（trial）、60 天无新提议淘汰、30 天空 free 标签退休；server 每日跑一次 |
+| 评测 | `src/tag_eval.rs` + `data/gold-sample.jsonl` | 50 条人工标注；CI 断言 item_hit ≥0.95、recall@90 ≥0.70、实体 P≥0.90 / R≥0.85 |
+
+CLI：`papr tag sync | candidates | promote | reject | govern | eval`，`--corpus N` 直接采样线上库看词表命中情况。
+
+### 与方案原稿的三处偏离（以及理由）
+
+1. **闭集主题不存 `interest`**。原稿写"411 个主题作为 interest 标签"，实现改成 `kind='ai' + tag_type='topic' + namespace='closed'`。`interest` 是管理员手选的 shelf（有 `definition` 规则、走确定性挂载），混进来会污染那套语义。
+2. **不把全量词表塞进 prompt**。411 个 topic 约 1.4k tokens，超了 1200 的预算，也违背 TELEClass 的结论。改成词法候选检索，每次给 90 个（≈300 tokens），模型只能从候选里选，选不出回 `@none`。
+3. **词法检索补了 domain 补齐层**。纯词法在真实标题上召回不够：*"Fed holds rates steady"* 命中 `federal-reserve`，但 `interest-rates` 里既没有 "interest" 也没有 "rates"。所以先按 topic 打分、再按 domain 聚合打分、然后按 domain 顺序补齐同域兄弟——分类本质是先选领域再选主题。
+
+### 实测（VM 上 2.7G 线上库副本，123,241 篇文章 / 37,542 个标签）
+
+| 项 | 结果 |
+|---|---|
+| v36→v38 迁移 + 首次 sync | 4.0s（含词表投影 411 topic + 786 条别名） |
+| 二次 sync（幂等） | 0.6s，created 0 / aliasesAdded 0 |
+| 词表与存量标签的重合 | 391 个 topic 在库里已有同名 free 标签，直接转 closed，文章关联不断；新建 20 个 |
+| 采样 3000 篇的覆盖率 | 87.9% 至少命中 1 个 topic，均值 2.59 个，均值 0.99 个实体；盲区 12.1% |
+| 治理 dry-run（真实库） | 0.39s，无误报 |
+| 治理 apply（注入夹具：5 次提议 / 70 天静默 / 40 天空标签） | 晋升 1、淘汰 1、退休 1，`tag_gov_log` 三条记录齐全 |
+| 离线评测（50 条 gold） | item_hit 0.960、recall@90 0.768、实体 P 0.922 / R 0.959 / F1 0.940 |
+
+两处踩到的坑，都已经落到代码注释里：
+
+- sync 的第一版把 14 个 `interest` shelf 当成"词表里没有的 closed 标签"给 retired 了（v38 回填时 interest 的 namespace 也是 `closed`）。退休条件收紧为 `kind='ai'`。
+- 同一版每次启动都把 status 重置成 `active`，"退休"等于没退。改成只在首次纳管时重置（`CASE WHEN namespace='closed' THEN status ELSE 'active' END`）。
+
+### 没做 / 待拍板
+
+- **`ai_tag_mode` 默认仍是 `free`**，闭集路径没有线上量。要切换得先定：存量 37.1k free 标签是保留标 `namespace='free'`（继续可见、不再新增），还是批量退休。建议先保留，观察两周再收。
+- **真实 LLM 的闭集效果没有端到端跑过**：VM 出网到 `api.deepseek.com` 不通，请求直接挂在 HTTP 层（队列里 6 条 `processing` 是这么来的）。prompt 能不能产出合法 token、`?token` 提议质量如何，要等本地有可用 key 时补一次 20 条的实测。
+- **12.1% 的盲区**主要是文化/评论/地方新闻（书评、人物讣告、城市小事），词表本来就不该覆盖；语料里 8% 是日文，目前别名只收中英，日文一律进盲区。要不要补日文别名，看日文源的去留。
+- 前端零改动：`status` / `namespace` / 提案池在设置页和侧栏都还没有露出，属于 P2 的 UI 收尾。
+
+---
+
 ## 9. 参考
 
 - AgenticTagger：开放式生成导致 high cardinality，改为"先建低基数层级词表，再在词表内分配" —— https://www.alphaxiv.org/abs/2602.05945
