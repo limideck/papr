@@ -190,7 +190,7 @@ pub fn list_tags_page(
         let placeholders = vec!["?"; ids.len()].join(",");
         let sql = format!(
             "SELECT t.id, t.name, t.color, t.position, t.kind,
-                    COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                    COALESCE(s.total, 0), COALESCE(u.unread, COALESCE(s.total, 0)),
                     t.tag_type, t.parent_id
                FROM tags t
                LEFT JOIN tag_stats s ON s.tag_id = t.id
@@ -270,7 +270,7 @@ pub fn list_tags_page(
 
     let sql = format!(
         "SELECT t.id, t.name, t.color, t.position, t.kind,
-                COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                COALESCE(s.total, 0), COALESCE(u.unread, COALESCE(s.total, 0)),
                 t.tag_type, t.parent_id
            {from_page}
           WHERE {filter}
@@ -301,7 +301,7 @@ pub fn list_tags_page(
             let placeholders = vec!["?"; missing.len()].join(",");
             let sql = format!(
                 "SELECT t.id, t.name, t.color, t.position, t.kind,
-                        COALESCE(s.total, 0), COALESCE(u.unread, 0),
+                        COALESCE(s.total, 0), COALESCE(u.unread, COALESCE(s.total, 0)),
                         t.tag_type, t.parent_id
                    FROM tags t
                    LEFT JOIN tag_stats s ON s.tag_id = t.id

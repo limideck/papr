@@ -667,15 +667,23 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
             INSERT INTO tag_stats(tag_id, total)
                  SELECT tag_id, COUNT(*) FROM article_tags GROUP BY tag_id;
 
+            -- Unread is total minus the rows this reader has finished. Only
+            -- readers with any state row get materialized: a never-used account
+            -- is unread by definition, and the read path falls back to `total`
+            -- for it. Cross-joining every user against 610k article_tags cost
+            -- 8.8s on production data; this shape is two aggregate scans.
             INSERT INTO tag_unread(user_id, tag_id, unread)
-                 SELECT u.id, at.tag_id,
-                        SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END)
+                 SELECT u.id, s.tag_id, MAX(s.total - COALESCE(r.cnt, 0), 0)
                    FROM users u
-                   JOIN article_tags at
-                   LEFT JOIN user_article_states uas
-                          ON uas.user_id = u.id AND uas.article_id = at.article_id
-                  WHERE 1
-                  GROUP BY u.id, at.tag_id;
+                   JOIN tag_stats s
+                   LEFT JOIN (
+                        SELECT uas.user_id AS uid, at.tag_id AS tid, COUNT(*) AS cnt
+                          FROM user_article_states uas
+                          JOIN article_tags at ON at.article_id = uas.article_id
+                         WHERE uas.is_read = 1
+                         GROUP BY uas.user_id, at.tag_id
+                   ) r ON r.uid = u.id AND r.tid = s.tag_id
+                  WHERE u.id IN (SELECT user_id FROM user_article_states);
 
             CREATE TRIGGER trg_article_tags_ins AFTER INSERT ON article_tags
             BEGIN
@@ -2338,17 +2346,24 @@ pub fn refresh_tag_stats(conn: &Connection) -> AppResult<()> {
               SELECT tag_id, COUNT(*) FROM article_tags GROUP BY tag_id",
         [],
     )?;
+    // Same shape as the v37 backfill: only readers that actually have state
+    // rows are materialized, and unread = total - read. The naive
+    // "cross join users × article_tags" version took 8.8s of write-lock time
+    // on 610k rows, which is a visible stall for the ingest path.
     conn.execute("DELETE FROM tag_unread", [])?;
     conn.execute(
         "INSERT INTO tag_unread(user_id, tag_id, unread)
-              SELECT u.id, at.tag_id,
-                     SUM(CASE WHEN COALESCE(uas.is_read, 0) = 0 THEN 1 ELSE 0 END)
+              SELECT u.id, s.tag_id, MAX(s.total - COALESCE(r.cnt, 0), 0)
                 FROM users u
-                JOIN article_tags at
-                LEFT JOIN user_article_states uas
-                       ON uas.user_id = u.id AND uas.article_id = at.article_id
-               WHERE 1
-               GROUP BY u.id, at.tag_id",
+                JOIN tag_stats s
+                LEFT JOIN (
+                     SELECT uas.user_id AS uid, at.tag_id AS tid, COUNT(*) AS cnt
+                       FROM user_article_states uas
+                       JOIN article_tags at ON at.article_id = uas.article_id
+                      WHERE uas.is_read = 1
+                      GROUP BY uas.user_id, at.tag_id
+                ) r ON r.uid = u.id AND r.tid = s.tag_id
+               WHERE u.id IN (SELECT user_id FROM user_article_states)",
         [],
     )?;
     Ok(())
@@ -2379,6 +2394,7 @@ pub fn tag_stats_drift(conn: &Connection) -> AppResult<(i64, i64)> {
                JOIN article_tags at
                LEFT JOIN user_article_states uas
                       ON uas.user_id = u.id AND uas.article_id = at.article_id
+              WHERE u.id IN (SELECT user_id FROM user_article_states)
               GROUP BY u.id, at.tag_id
          ) x
          LEFT JOIN tag_unread un ON un.user_id = x.uid AND un.tag_id = x.tid
@@ -8330,6 +8346,9 @@ mod tests {
         let (conn, article_id, user_id) = test_db_with_user();
         let tag = create_tag(&conn, "Economy", TAG_KIND_AI).unwrap();
         set_article_tag(&conn, article_id, tag, true).unwrap();
+        // A reader who has touched the article is materialized in tag_unread,
+        // which is the case drift detection can actually compare.
+        crate::user_db::set_read_for_user(&conn, user_id, article_id, false).unwrap();
 
         // Simulate a counter that drifted (an import taken with triggers off,
         // or a pre-v37 row) and check the safety net rebuilds from truth.
@@ -8342,7 +8361,35 @@ mod tests {
 
         refresh_tag_stats(&conn).unwrap();
         assert_eq!(tag_stats_drift(&conn).unwrap(), (0, 0));
-        assert_eq!(stats(&conn, tag, user_id), (1, 1));
+        assert_eq!(stats(&conn, tag, user_id), (1, 1), "rebuilt from truth");
+    }
+
+    #[test]
+    fn untouched_reader_falls_back_to_total_unread() {
+        // Readers with no state rows are never materialized in tag_unread; the
+        // list query must still count the article as an update for them.
+        let (conn, article_id, user_id) = test_db_with_user();
+        let tag = create_tag(&conn, "Economy", TAG_KIND_AI).unwrap();
+        set_article_tag(&conn, article_id, tag, true).unwrap();
+        refresh_tag_stats(&conn).unwrap();
+
+        assert_eq!(stats(&conn, tag, user_id), (1, 0), "nothing materialized");
+        use crate::user_db::{list_tags_page, TagPageQuery, TagScope};
+        let page = list_tags_page(
+            &conn,
+            user_id,
+            &TagPageQuery {
+                kind: Some(TAG_KIND_AI),
+                scope: TagScope::All,
+                q: None,
+                limit: 10,
+                offset: 0,
+                ids: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(page.items[0].article_count, 1);
+        assert_eq!(page.items[0].unread_count, 1, "falls back to total");
     }
 
     #[test]
