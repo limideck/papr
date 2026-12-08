@@ -4,6 +4,7 @@ mod articles;
 mod ai;
 mod auth_routes;
 mod auto_tag;
+mod disabled;
 mod feed_sources;
 mod feeds;
 mod folders;
@@ -62,7 +63,7 @@ pub fn api_router() -> Router<AppState> {
         )
         .route(
             "/api/articles/{id}/auto-tag",
-            post(auto_tag::process_one),
+            post(disabled::tagging_gone),
         )
         .route(
             "/api/articles/{id}/translate-preview",
@@ -83,38 +84,38 @@ pub fn api_router() -> Router<AppState> {
         .route("/api/settings/{key}", get(settings::get).put(settings::set))
         // auto-tag (admin)
         .route("/api/auto-tag/status", get(auto_tag::status))
-        .route("/api/auto-tag/backfill", post(auto_tag::backfill))
-        .route("/api/auto-tag/clear-queue", post(auto_tag::clear_queue))
+        .route("/api/auto-tag/backfill", post(disabled::tagging_gone))
+        .route("/api/auto-tag/clear-queue", post(disabled::tagging_gone))
         // stats (admin)
         .route("/api/stats/overview", get(stats::overview))
         // tags
-        .route("/api/tags", get(tags::list).post(tags::create))
+        .route("/api/tags", get(tags::list).post(disabled::tagging_gone))
         .route(
             "/api/tags/{id}",
-            get(tags::get_one).patch(tags::update).delete(tags::delete),
+            get(tags::get_one).patch(disabled::tagging_gone).delete(disabled::tagging_gone),
         )
-        .route("/api/tags/reorder", post(tags::reorder))
-        .route("/api/tags/{id}/merge", post(tags::merge))
-        .route("/api/tags/cleanup-empty", post(tags::cleanup_empty))
+        .route("/api/tags/reorder", post(disabled::tagging_gone))
+        .route("/api/tags/{id}/merge", post(disabled::tagging_gone))
+        .route("/api/tags/cleanup-empty", post(disabled::tagging_gone))
         .route("/api/tags/review-queue", get(tags::review_queue))
         .route("/api/tags/suppressed", get(tags::suppressed_list))
-        .route("/api/tags/{id}/review", post(tags::confirm_review))
+        .route("/api/tags/{id}/review", post(disabled::tagging_gone))
         .route(
             "/api/tags/{id}/suppress",
-            post(tags::suppress).delete(tags::unsuppress),
+            post(disabled::tagging_gone).delete(disabled::tagging_gone),
         )
-        .route("/api/tags/{id}/hierarchy", post(tags::set_hierarchy))
+        .route("/api/tags/{id}/hierarchy", post(disabled::tagging_gone))
         .route(
             "/api/tags/aliases",
-            get(tags::list_aliases).post(tags::create_alias),
+            get(tags::list_aliases).post(disabled::tagging_gone),
         )
         .route(
             "/api/tags/aliases/{id}",
-            patch(tags::update_alias).delete(tags::delete_alias),
+            patch(disabled::tagging_gone).delete(disabled::tagging_gone),
         )
         .route(
             "/api/articles/{article_id}/tags/{tag_id}",
-            put(tags::set_article_tag),
+            put(disabled::tagging_gone),
         )
         // rules
         .route("/api/rules", get(rules::list).post(rules::create))

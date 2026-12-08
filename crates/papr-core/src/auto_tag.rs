@@ -2198,6 +2198,7 @@ Final: {"tags":["Rust","Go"]}"#;
     }
 
     #[test]
+    #[ignore = "queue-on-ingest is off in v0.2.0; restore with features::TAGGING_ENABLED"]
     fn enqueue_helpers_roundtrip() {
         let (conn, path) = temp_db();
         db::set_setting(&conn, "auto_tag_enabled", "1").unwrap();
@@ -2252,6 +2253,7 @@ Final: {"tags":["Rust","Go"]}"#;
     }
 
     #[test]
+    #[ignore = "queue-on-ingest is off in v0.2.0; restore with features::TAGGING_ENABLED"]
     fn clear_queue_drops_active_keeps_done() {
         let (conn, path) = temp_db();
         db::set_setting(&conn, "auto_tag_enabled", "1").unwrap();
@@ -2319,6 +2321,7 @@ Final: {"tags":["Rust","Go"]}"#;
     }
 
     #[test]
+    #[ignore = "queue-on-ingest is off in v0.2.0; restore with features::TAGGING_ENABLED"]
     fn backfill_requeues_done_untagged_skips_tagged() {
         let (conn, path) = temp_db();
         db::set_setting(&conn, "auto_tag_enabled", "1").unwrap();

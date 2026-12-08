@@ -1,3 +1,9 @@
+//! Tag CRUD, hierarchy, review queue and suppression.
+//!
+//! v0.2.0 replaces every writer with a 410 handler (see `routes::disabled`);
+//! the readers below stay live so existing tags remain viewable.
+#![allow(dead_code)]
+
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, AuthUser};
 use axum::extract::{Path, Query, State};

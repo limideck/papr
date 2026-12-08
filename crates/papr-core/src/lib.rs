@@ -16,6 +16,7 @@ pub mod db;
 pub mod entity_dict;
 pub mod error;
 pub mod extraction;
+pub mod features;
 pub mod ingestion;
 pub mod interest_expand;
 pub mod meili;

@@ -648,7 +648,15 @@ async fn run(cli: Cli) -> Result<String, AxiError> {
         Some(Cmd::Folders) => cmd_folders(&path),
         Some(Cmd::Folder { cmd }) => cmd_folder(&path, cmd),
         Some(Cmd::Feed { cmd }) => cmd_feed(&path, cmd),
-        Some(Cmd::Tag { cmd }) => cmd_tag(&path, cmd).await,
+        Some(Cmd::Tag { cmd }) => {
+            if !papr_core::features::TAGGING_ENABLED {
+                return Err(AxiError::usage(
+                    "tagging is disabled in this build (v0.2.0); see papr_core::features",
+                    vec![],
+                ));
+            }
+            cmd_tag(&path, cmd).await
+        }
         Some(Cmd::Rules) => cmd_rules(&path),
         Some(Cmd::Rule { cmd }) => cmd_rule(&path, cmd),
         Some(Cmd::Highlights { article }) => cmd_highlights(&path, article),

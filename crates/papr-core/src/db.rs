@@ -1770,8 +1770,9 @@ pub fn upsert_article(
     // Enqueue for AI auto-tagging only when at least one tag feature is on.
     // Avoids growing a useless backlog while both toggles are off. Same
     // transaction as the insert so a crash cannot strand an untagged row.
-    let tag_enabled = setting_flag(&*tx, "auto_tag_enabled", false)
-        || setting_flag(&*tx, "ai_tag_enabled", false);
+    let tag_enabled = crate::features::TAGGING_ENABLED
+        && (setting_flag(&*tx, "auto_tag_enabled", false)
+            || setting_flag(&*tx, "ai_tag_enabled", false));
     // Historical backfill is the token-cost spike source: a newly-added feed's
     // first fetch ingests its whole history, and every old item would trigger
     // a full-price LLM call. Skip enqueueing items published more than
@@ -6373,6 +6374,9 @@ mod tests {
     }
 
     #[test]
+    // Gated by `features::TAGGING_ENABLED`: ingest no longer enqueues at all in
+    // v0.2.0, so this contract comes back only when tagging does.
+    #[ignore = "queue-on-ingest is off in v0.2.0; restore with features::TAGGING_ENABLED"]
     fn stale_articles_are_not_enqueued_for_auto_tag() {
         // A newly-added feed backfills its history on first fetch; those old
         // items must not each trigger a full-price LLM tagging call.

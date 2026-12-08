@@ -21,6 +21,7 @@ import FeedSourcesAdmin from "./FeedSourcesAdmin";
 import WordCloudConfigAdmin from "./WordCloudConfigAdmin";
 // Bundled at build time so web + desktop work without fetching GitHub / docs URL.
 import userGuideMd from "../../docs/user-search-and-tags.md?raw";
+import { TAGGING_ENABLED } from "../lib/features";
 
 interface Props {
   onClose: () => void;
@@ -49,7 +50,9 @@ const ADMIN_SECTIONS: { id: string; labelKey: string; icon: IconName }[] = [
   { id: "feedSources", labelKey: "settings.nav.feedSources", icon: "globe" },
   { id: "wordcloud", labelKey: "settings.nav.wordcloud", icon: "sparkle" },
   { id: "users", labelKey: "settings.nav.users", icon: "star" },
-  { id: "autoTag", labelKey: "settings.nav.autoTag", icon: "tag" },
+  ...(TAGGING_ENABLED
+    ? [{ id: "autoTag", labelKey: "settings.nav.autoTag", icon: "tag" as const }]
+    : []),
   { id: "stats", labelKey: "settings.nav.stats", icon: "list" },
 ];
 
@@ -204,7 +207,7 @@ export default function SettingsDialog({
             {section === "users" && isAdmin && (
               <UsersSection onToast={onToast} />
             )}
-            {section === "autoTag" && isAdmin && (
+            {TAGGING_ENABLED && section === "autoTag" && isAdmin && (
               <AutoTagSection onToast={onToast} />
             )}
             {section === "stats" && isAdmin && <StatsSection />}

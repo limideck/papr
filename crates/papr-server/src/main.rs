@@ -43,7 +43,9 @@ async fn main() -> anyhow::Result<()> {
     // The closed vocabulary lives in the binary (data/topic-set.json); the tag
     // table is the projection the UI reads. Sync before serving so a fresh
     // database has the topics and a vocabulary edit takes effect on restart.
-    {
+    // Skipped entirely while tagging is off — it rewrites tag rows and is not
+    // needed to serve anything the UI shows in this build.
+    if papr_core::features::TAGGING_ENABLED {
         let conn = state.db.lock().await;
         match papr_core::topic_set::sync_closed_set(&conn) {
             Ok(r) => tracing::info!(

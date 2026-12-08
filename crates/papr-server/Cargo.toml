@@ -1,6 +1,6 @@
 [package]
 name = "papr-server"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2021"
 description = "Papr Web server: Axum REST API, session auth, background feed refresh, static frontend hosting."
 

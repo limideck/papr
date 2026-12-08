@@ -16,6 +16,7 @@ import FeedAvatar from "./FeedAvatar";
 import PromptDialog from "./PromptDialog";
 import WordCloudPanel from "./WordCloudPanel";
 import TagManageDialog from "./TagManageDialog";
+import { TAGGING_ENABLED } from "../lib/features";
 
 interface Props {
   onAddFeed: () => void;
@@ -1108,21 +1109,23 @@ export default function Sidebar({
           <Icon name="sparkle" size={13} />
           <span>{t("sidebar.tabCloud")}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={sideTab === "tags"}
-          className={sideTab === "tags" ? "active" : ""}
-          onClick={() => setSideTab("tags")}
-        >
-          <Icon name="tag" size={13} />
-          <span>{t("sidebar.tabTags")}</span>
-        </button>
+        {TAGGING_ENABLED && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sideTab === "tags"}
+            className={sideTab === "tags" ? "active" : ""}
+            onClick={() => setSideTab("tags")}
+          >
+            <Icon name="tag" size={13} />
+            <span>{t("sidebar.tabTags")}</span>
+          </button>
+        )}
       </div>
 
       {sideTab === "cloud" ? (
         <WordCloudPanel onSelectTerm={onCloudTerm} />
-      ) : sideTab === "tags" ? (
+      ) : TAGGING_ENABLED && sideTab === "tags" ? (
         <div className="sidebar-scroll sb-tags-tab" ref={tagsScrollRef}>
           <div className="sb-tags-card">
             <div className="sb-tags-card-head" ref={tagsHeadRef}>
@@ -1555,7 +1558,7 @@ export default function Sidebar({
           );
         })}
 
-        {topTags.length > 0 && (
+        {TAGGING_ENABLED && topTags.length > 0 && (
           <>
             <div className="sb-section-title">
               <span>{t("sidebar.interestTags")}</span>
@@ -1674,7 +1677,9 @@ export default function Sidebar({
           onClose={() => setPrompt(null)}
         />
       )}
-      <TagManageDialog open={manageOpen} onClose={() => setManageOpen(false)} />
+      {TAGGING_ENABLED && (
+        <TagManageDialog open={manageOpen} onClose={() => setManageOpen(false)} />
+      )}
     </div>
   );
 }

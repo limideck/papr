@@ -40,16 +40,27 @@ pub fn spawn_background_jobs(state: AppState) {
     }
     tokio::spawn(refresh_loop(state.clone()));
     tokio::spawn(feed_source_loop(state.clone()));
-    let n = auto_tag_concurrency();
-    tracing::info!(workers = n, "starting auto-tag workers");
-    for worker_id in 0..n {
-        tokio::spawn(auto_tag_worker(state.clone(), worker_id));
-    }
     tokio::spawn(wordcloud_backfill_loop(state.clone()));
     tokio::spawn(balance_snapshot_loop(state.clone()));
-    tokio::spawn(tag_stats_loop(state.clone()));
-    tokio::spawn(tag_gov_loop(state.clone()));
-    tokio::spawn(meili_sync_loop(state));
+    // v0.2.0 ships with tagging off: no LLM calls, no tag counters, no
+    // governance pass. See `papr_core::features` for what "off" covers and how
+    // to bring it back.
+    if papr_core::features::TAGGING_ENABLED {
+        let n = auto_tag_concurrency();
+        tracing::info!(workers = n, "starting auto-tag workers");
+        for worker_id in 0..n {
+            tokio::spawn(auto_tag_worker(state.clone(), worker_id));
+        }
+        tokio::spawn(tag_stats_loop(state.clone()));
+        tokio::spawn(tag_gov_loop(state.clone()));
+    } else {
+        tracing::info!("tagging disabled in this build: auto-tag workers, tag counters and governance are off");
+    }
+    if papr_core::features::MEILI_ENABLED {
+        tokio::spawn(meili_sync_loop(state));
+    } else {
+        tracing::info!("meilisearch disabled in this build: search stays on FTS5");
+    }
 }
 
 /// Rebuild the v37 tag counters (`tag_stats` / `tag_unread`).

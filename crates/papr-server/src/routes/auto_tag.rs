@@ -1,4 +1,8 @@
 //! Auto-tag queue status, backfill (admin), and per-article sync tagging.
+//!
+//! v0.2.0 disables the writer endpoints (they answer 410); `status` stays
+//! readable so a client can see that the feature is off in this build.
+#![allow(dead_code)]
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, AuthUser};
@@ -30,7 +34,11 @@ pub async fn status(
     let queue = db::auto_tag_queue_status(&conn).map_err(ApiError::from)?;
     let window = db::auto_tag_window_stats(&conn, days).map_err(ApiError::from)?;
     Ok(Json(json!({
-        "enabled": interest_enabled || ai_enabled,
+        // The build switch wins over the stored settings: an operator who flips
+        // the toggles back on in the UI still gets `enabled: false` here until
+        // the binary is rebuilt with `features::TAGGING_ENABLED = true`.
+        "enabled": papr_core::features::TAGGING_ENABLED && (interest_enabled || ai_enabled),
+        "buildEnabled": papr_core::features::TAGGING_ENABLED,
         "interestEnabled": interest_enabled,
         "aiEnabled": ai_enabled,
         "pending": queue.pending,

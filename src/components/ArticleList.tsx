@@ -17,6 +17,7 @@ import { removeSearchChip, searchChips } from "../lib/searchChips";
 import { reportError, toast } from "../toast";
 import { clampToViewport } from "../lib/viewport";
 import { tagColor } from "../lib/tagColors";
+import { TAGGING_ENABLED } from "../lib/features";
 import type { ArticleSummary, Feed, Tag } from "../types";
 import Icon from "./Icon";
 import ContextMenu, { type MenuEntry } from "./ContextMenu";
@@ -695,7 +696,9 @@ function HighlightText({ text, terms }: { text: string; terms: string[] }) {
 
 /** Compact display-only chips under the list snippet (cap + overflow). */
 function ListTags({ tags }: { tags?: Tag[] }) {
-  if (!tags?.length) return null;
+  // v0.2.0 stops tagging; rows keep whatever tags they already carry in the DB
+  // but the list stops advertising them.
+  if (!TAGGING_ENABLED || !tags?.length) return null;
   const visible = tags.slice(0, LIST_TAG_CAP);
   const extra = tags.length - visible.length;
   return (

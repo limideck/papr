@@ -25,6 +25,7 @@ import { tagColor } from "../lib/tagColors";
 import type { ArticleDetail } from "../types";
 import Icon from "./Icon";
 import TagPicker from "./TagPicker";
+import { TAGGING_ENABLED } from "../lib/features";
 import ResizeHandle from "./ResizeHandle";
 import HighlightLayer from "./HighlightLayer";
 import Lightbox from "./Lightbox";
@@ -1072,7 +1073,7 @@ export default function Reader({ onToast }: Props) {
         />
       )}
 
-      {tagPick && (
+      {TAGGING_ENABLED && tagPick && (
         <TagPicker
           articleId={a.id}
           attachedTags={a.tags}
