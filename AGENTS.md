@@ -1,6 +1,16 @@
 # AGENTS.md
 
-Papr — local-first RSS/新闻阅读器。Rust 核心（库无 UI）+ agent CLI + Tauri/web server，单 SQLite 数据库，musl 静态单二进制，systemd 部署。标签与摘要使用外部 LLM API（如 DeepSeek），不内置模型。
+Papr — local-first RSS/新闻阅读器。Rust 核心（库无 UI）+ agent CLI + Tauri/web server，单 SQLite 数据库，musl 静态单二进制，systemd 部署。摘要、翻译等 AI 功能使用外部 LLM API（如 DeepSeek），不内置模型。
+
+## 当前状态：打标签已停用（v0.2.0）
+
+标签子系统（AI 自动打标、闭集词表、实体字典、治理、标签 UI）和 Meilisearch 索引**在本版本默认关闭**，代码保留但不运行：
+
+- 开关：`crates/papr-core/src/features.rs`（`TAGGING_ENABLED` / `MEILI_ENABLED`）+ `src/lib/features.ts`（只控制 UI 入口，服务端是硬闸门）。
+- 关闭后的行为：入库不写 `auto_tag_queue`；不起 auto-tag worker / 计数刷新 / 治理；启动不 sync 词表；标签写接口和 `/api/articles/{id}/auto-tag` 返回 410；`papr tag …` 直接报错；前端不渲染标签 tab/picker/行内标签/设置段。
+- 标签相关的表和迁移都还在，数据一条没删。改标签逻辑前先确认开关状态，不要在关闭状态下"顺手修一个标签 bug"——它不会生效，也测不出来。
+- 4 条 `#[ignore]` 测试断言的是"入库即入队"，随开关恢复。
+- 背景：`docs/tagging-off-20261208.md`。
 
 ## 工作区结构
 
